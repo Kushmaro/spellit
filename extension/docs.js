@@ -1,27 +1,3 @@
-// Runs in Chrome's isolated world. Docs draws the document on a canvas and
-// handles clipboard events in a separate frame. Never read the OS clipboard.
-function accessSelection(change) {
-  const editor = document.querySelector('.docs-texteventtarget-iframe')?.contentDocument;
-  const target = editor?.querySelector('[contenteditable="true"]') || editor?.activeElement;
-  if (!target) return null;
-
-  const data = new DataTransfer();
-  target.dispatchEvent(new ClipboardEvent('copy', {
-    clipboardData: data, bubbles: true, cancelable: true
-  }));
-  const text = data.getData('text/plain').replace(/\r\n?/g, '\n');
-  if (!change) return text;
-  if (!text || text !== change.original) return 'changed';
-
-  const paste = new DataTransfer();
-  paste.setData('text/plain', change.replacement);
-  const event = new ClipboardEvent('paste', {
-    clipboardData: paste, bubbles: true, cancelable: true
-  });
-  target.dispatchEvent(event);
-  return event.defaultPrevented ? 'sent' : 'unsupported';
-}
-
 async function currentDoc() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!/^https:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\//.test(tab?.url)) {
@@ -30,15 +6,21 @@ async function currentDoc() {
   return tab;
 }
 
+async function selection(tabId, change, pageId) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, { type: 'selection', change, pageId });
+  } catch {
+    throw new Error('Refresh the Google Docs tab to load Spellit, then select your text again.');
+  }
+}
+
 export async function readSelection() {
   const tab = await currentDoc();
-  const [frame] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id }, func: accessSelection, args: [null]
-  });
-  if (!frame?.result?.trim()) {
+  const { result, pageId } = await selection(tab.id);
+  if (!result?.trim()) {
     throw new Error('Select text in the document first. If Docs blocks access, copy the text and paste it here.');
   }
-  return { tabId: tab.id, documentId: frame.documentId, url: tab.url, original: frame.result };
+  return { tabId: tab.id, pageId, url: tab.url, original: result };
 }
 
 export async function replaceSelection(source, replacement) {
@@ -46,14 +28,11 @@ export async function replaceSelection(source, replacement) {
   if (tab.id !== source.tabId || tab.url !== source.url) {
     throw new Error('Return to the original Google Doc and select the same passage.');
   }
-  const [frame] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id, documentIds: [source.documentId] },
-    func: accessSelection, args: [{ original: source.original, replacement }]
-  });
-  if (frame?.result === 'changed') {
+  const { result } = await selection(tab.id, { original: source.original, replacement }, source.pageId);
+  if (result === 'changed') {
     throw new Error('The selection changed. Select the original passage again or copy the revised text.');
   }
-  if (frame?.result !== 'sent') {
+  if (result !== 'sent') {
     throw new Error('Docs didn’t accept the edit. Copy the revised text and paste it into your document.');
   }
 }

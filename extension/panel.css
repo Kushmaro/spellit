@@ -13,6 +13,13 @@
 [hidden] { display: none !important }
 body { margin: 0; font-size: 14px }
 header, .row, button { display: flex; align-items: center; gap: 9px }
+.live { cursor: pointer; font-size: 14px }
+#live { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; margin-top: 0; border: 0; border-radius: 20px; background: #858596; cursor: pointer }
+#live::after { content: ''; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; transition: transform .15s }
+#live:checked { background: var(--accent) }
+#live:checked::after { transform: translateX(15px) }
+#live:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+#liveInfo { margin: 6px 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line) }
 header {
   background: white; border-bottom: 1px solid var(--line);
   padding: 14px 18px; font-size: 21px; letter-spacing: -.8px;

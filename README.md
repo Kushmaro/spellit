@@ -1,29 +1,49 @@
 # Spellit
 
-A personal Chrome side panel for spelling, grammar, punctuation and sentence clarity. Spellit checks the text you choose using [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). The review runs on demand, with clickable highlights in the panel. It does not monitor typing or draw underlines on the Docs canvas.
+Spellit checks spelling, grammar, punctuation and sentence clarity as you type in Google Docs. Click a colored underline to read the explanation, then **Accept** or **Dismiss**. The Chrome side panel also checks selected or pasted text. Both modes use your OpenAI API key with [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna).
 
-## Install
+## Install or update
 
-1. Open `chrome://extensions` in desktop Chrome 116 or newer and turn on **Developer mode**.
-2. Click **Load unpacked** and select the `extension` folder in this project. If you have the ZIP, extract it first and select the extracted folder containing `manifest.json`. Keep that folder in place.
-3. Pin Spellit from the extensions menu and click it to open the side panel.
-4. Choose **Connect OpenAI** and enter a [dedicated API key](https://platform.openai.com/api-keys) for a project with API credit, Responses API write permission and access to `gpt-6-luna`. Saving the key makes no API call. The first check tests access.
+1. Download the repository from GitHub with **Code → Download ZIP** and extract it, or use your local checkout.
+2. Open `chrome://extensions` in desktop Chrome 116 or newer. Enable **Developer mode**, click **Load unpacked** and select the `extension` folder containing `manifest.json`. Keep that folder in place. If updating an existing installation, click **Reload** on Spellit instead.
+3. **Refresh any open Google Docs tabs** so Spellit can request the text layout when Docs starts.
+4. Pin Spellit from the extensions menu, open the panel and select **Connect OpenAI**. Enter a [dedicated API key](https://platform.openai.com/api-keys) for a project with credit, Responses API write permission and access to `gpt-6-luna`. Saving the key makes no API call.
 
-## Check a passage
+## Check as you type
 
-1. Highlight a passage in Google Docs and click **Use selection**. For a whole document tab, select all in the editor first. You can also paste or type directly into Spellit.
-2. Review the imported text and click **Check writing**. Each check sends the panel text to OpenAI and incurs API usage. Spellit divides longer text into requests of up to 4,000 UTF-16 units, with a 40,000-unit limit per check. Cancel stops further requests. Requests already sent may still be billed.
-3. Click an underlined phrase to find its suggestion. **Accept** or **Dismiss** each change, or choose **Accept all**. **Undo** reverses the last review action. **Edit text** returns to the editor with the accepted changes.
-4. **Replace selection** sends the preview as plain text to the original Doc. Keep the original passage selected. **Copy** puts the preview on the clipboard, including only accepted changes and your manual edits.
+Live checking defaults to on once you connect a key. The panel can stay closed. Try typing “She go to schol every day.” in an editable Doc. Pause for 1.2 seconds plus the API response time. Click the colored line beneath a suggestion, then choose **Accept** to replace the marked words. Use the Docs Undo command to reverse an edit.
 
-Replacement can change formatting, links or lists. Prefer short, uniformly formatted passages. Check the result in Docs and use its Undo command if necessary. Spellit rechecks the tab, page URL, loaded document and selected text. It cannot distinguish two identical selections within the same document. Docs can change or block its editor events, and an event being handled does not confirm a successful edit. If import or replacement fails, use manual copy and paste.
+- **Pause** by switching off **Check as I type in Google Docs** in the side panel. This clears the underlines across Docs tabs. Previously submitted requests may still be billed.
+- **Scope** is up to three changed paragraphs near the cursor per typing pause, up to 4,000 UTF-16 units each. A request can include surrounding text in the same paragraph. Opening a document or scrolling alone does not trigger a check. Use the side panel for existing writing, large pastes or longer paragraphs.
+- **Compatibility** depends on the text annotations and editor events provided by the desktop Docs canvas. Complex layouts, mixed text directions, line wrapping and changes to Docs can interfere with positioning. Spellit checks the selected words before pasting. If a replacement cannot be verified or Docs ignores it, use **Copy fix** or manual copy and paste.
+- **Formatting** can change in a replaced span because Spellit inserts plain text. Review edits involving links or mixed formatting.
+
+## Check a passage manually
+
+Select a passage in Google Docs, click **Use selection**, review the imported text and click **Check writing**. You can also paste text from another app. Spellit splits long input into requests of up to 4,000 UTF-16 units with a 40,000-unit limit per manual check.
+
+Click a highlighted phrase to find its suggestion. **Accept** or **Dismiss** individual changes, **Accept all**, or **Undo** the last review action. **Edit text** returns to the editor with accepted changes. **Copy** puts the preview on the clipboard.
+
+For imported text, **Replace selection** sends the preview to the original Doc. Keep the original passage selected. Spellit checks the tab, URL, loaded page and selection text. It cannot distinguish two identical selections within the same document. Verify changes in Docs.
 
 ## Privacy and cost
 
-The key stays in [Chrome session storage](https://developer.chrome.com/docs/extensions/reference/api/storage#property-session) until removed in Settings or cleared by restarting Chrome or reloading the extension. The key goes directly to OpenAI over HTTPS. Spellit never passes it to Google Docs or writes it to sync storage. The draft and suggestions live only in the open panel. Spellit has no analytics or third-party server. It requests access to Google Docs for selection handling and to the OpenAI API for proofreading.
+Each API call incurs usage on your OpenAI project. Spellit sends text directly to OpenAI with `store: false`. [OpenAI's API data policies](https://developers.openai.com/api/docs/guides/your-data) apply. Only check text you are authorized to share. Spellit has no analytics or third-party server.
 
-Browser-side keys carry risk. Use this local extension only in a trusted profile, use a separate restricted key and monitor spending. [OpenAI recommends a server-side key for distributed apps](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety). Requests set `store: false`. [OpenAI’s API data policies](https://developers.openai.com/api/docs/guides/your-data) still apply. Only check text you are authorized to share.
+The API key and live switch use [Chrome session storage](https://developer.chrome.com/docs/extensions/reference/api/storage#property-session). Restarting Chrome or reloading the extension clears the key and resets the switch. **Forget key** in Settings disconnects all tabs. The key stays in extension contexts and never goes to the Google Docs page. The panel draft lives in memory. Each Docs tab keeps up to 40 recent paragraph results in memory to avoid rechecking unchanged text.
 
-## Tests
+Browser-side keys carry risk. Use a separate restricted key on a trusted profile and monitor spending. [OpenAI recommends a server-side key for distributed apps](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
 
-With Node.js 22.12 or newer, run `node --test tests/checker.test.mjs`. For the browser test, install Playwright locally with `npm install --no-save --package-lock=false playwright`, run `npx playwright install chromium`, then `node tests/chrome.cjs`. It loads the extension in a temporary Chromium profile and simulates Docs, OpenAI and clipboard writes. No real key is required. The extension itself needs no dependencies or build step.
+## Development
+
+The extension requires no build or runtime dependencies. Run these tests with Node.js 22.12 or newer.
+
+```sh
+node --test tests/checker.test.mjs
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node tests/chrome.cjs
+node tests/live.cjs
+```
+
+The browser tests load the extension in a temporary Chromium profile with simulated Docs and OpenAI responses. They need no real key. Before relying on automatic edits, test in a disposable editable document with your own key.

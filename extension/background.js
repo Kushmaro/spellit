@@ -1,1 +1,30 @@
+import { checkWriting } from './checker.js';
+
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+
+async function liveSettings() {
+  const { apiKey, live = true } = await chrome.storage.session.get(['apiKey', 'live']);
+  return { apiKey, enabled: !!apiKey && live };
+}
+
+chrome.storage.session.onChanged.addListener(async () => {
+  const { enabled } = await liveSettings();
+  const tabs = await chrome.tabs.query({ url: 'https://docs.google.com/document/*' });
+  for (const tab of tabs) {
+    // Tabs opened before installation have no listener until refreshed.
+    chrome.tabs.sendMessage(tab.id, { type: 'live', enabled }).catch(() => {});
+  }
+});
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.frameId !== 0 || !sender.url?.startsWith('https://docs.google.com/document/')) return;
+  if (message.type !== 'status' && message.type !== 'proofread') return;
+  liveSettings().then(async ({ apiKey, enabled }) => {
+    if (!enabled || message.type === 'status') return reply({ enabled });
+    const text = message.text;
+    if (typeof text !== 'string' || text.length > 4000) return reply({ edits: [] });
+    const { edits } = await checkWriting(text, apiKey, new AbortController().signal, () => {});
+    reply({ edits });
+  }).catch(error => reply({ error: error.message }));
+  return true;
+});

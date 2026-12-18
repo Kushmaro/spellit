@@ -29,15 +29,24 @@ function updateDraft() {
   $('#settings').disabled = !!request;
   $('#action').textContent = request ? 'Checking…' : connected ? 'Check writing' : 'Connect OpenAI';
   $('#privacy').textContent = connected
-    ? 'Only checked text goes to OpenAI · GPT-6 Luna'
+    ? 'Powered by OpenAI · GPT-6 Luna'
     : 'Use your own API key to check writing with GPT-6 Luna.';
   if (draft.value.length > LIMIT) feedback('Choose up to 40,000 characters for each check.', true);
 }
+
+function updateLive(live) {
+  $('#live').checked = live;
+  $('#liveInfo').textContent = !live ? 'Only manual checks will run.' : connected
+    ? 'Edited paragraphs go to OpenAI after a pause. Click an underline in Docs to review a fix.'
+    : 'Connect OpenAI to check edited paragraphs automatically after a pause.';
+}
+$('#live').onchange = () => chrome.storage.session.set({ live: $('#live').checked });
 
 function setConnected(value) {
   connected = value;
   $('#forget').hidden = !value;
   $('#save').textContent = value ? 'Update key' : 'Save key';
+  updateLive($('#live').checked);
   updateDraft();
 }
 
@@ -59,7 +68,9 @@ $('#forget').onclick = async () => {
 };
 chrome.storage.session.onChanged.addListener(changes => {
   if (changes.apiKey) setConnected(!!changes.apiKey.newValue);
+  if (changes.live) updateLive(changes.live.newValue);
 });
+updateLive((await chrome.storage.session.get('live')).live ?? true);
 setConnected(!!(await chrome.storage.session.get('apiKey')).apiKey);
 
 draft.oninput = () => {
