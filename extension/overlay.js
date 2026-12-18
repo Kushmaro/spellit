@@ -20,6 +20,7 @@ function createSpellitOverlay(apply, redraw) {
     ins { background:#efedff; color:#5142ca; font-weight:600; text-decoration:none; border-radius:3px }
     .accept { color:white; background:#5142ca }
     .accept:hover { background:#3f31aa }
+    kbd { margin-left:8px; font:500 12px system-ui; opacity:.85 }
     button + button { margin-left:6px; background:white; color:#626479 }
   `;
   popup.className = 'card';
@@ -31,11 +32,13 @@ function createSpellitOverlay(apply, redraw) {
   let hover;
   let hoverTimer;
   let leaveTimer;
+  let correction;
   function close() {
     clearTimeout(hoverTimer);
     clearTimeout(leaveTimer);
     leaveTimer = null;
     hover = null;
+    correction = null;
     popup.replaceChildren();
   }
 
@@ -59,12 +62,18 @@ function createSpellitOverlay(apply, redraw) {
     show(innerWidth - 290, innerHeight, element('strong', 'Spellit'), element('p', message), element('button', 'Close', close));
   }
 
+  // Return true only when the editor should start a paragraph check.
   function shortcut(event) {
-    if (!event.isTrusted || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
-        event.isComposing || event.key.toLowerCase() !== 's') return false;
+    if (!event.isTrusted || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.isComposing) return false;
+    const key = event.key.toLowerCase();
+    if (key !== 's' && !(correction && key === 'd')) return false;
     event.preventDefault();
     event.stopImmediatePropagation();
-    return !event.repeat;
+    if (event.repeat) return false;
+    if (!correction) return true;
+    if (key === 's') correction.accept();
+    else correction.dismiss();
+    return false;
   }
 
   const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
@@ -138,6 +147,15 @@ function createSpellitOverlay(apply, redraw) {
     return reply;
   }
 
+  function actionButton(label, key, action) {
+    const button = element('button', label, action);
+    button.setAttribute('aria-keyshortcuts', 'Meta+' + key);
+    const hint = element('kbd', '⌘' + key);
+    hint.setAttribute('aria-hidden', 'true');
+    button.append(hint);
+    return button;
+  }
+
   function suggest(item, edit, line) {
     const parts = sentences.segment(item.text);
     const first = parts.containing(edit.start);
@@ -148,14 +166,17 @@ function createSpellitOverlay(apply, redraw) {
     fix.dir = 'auto';
     fix.className = 'fix';
     const box = line.getBoundingClientRect();
-    const accept = element('button', 'Accept', () => apply(item, edit));
-    accept.className = 'accept';
-    show(box.left - 16, box.bottom, element('strong', 'Spellit · ' + edit.category), fix, element('p', edit.reason), accept,
-      element('button', 'Dismiss', () => {
-        edit.dismissed = true;
-        close();
-        redraw();
-      }));
+    const accept = () => apply(item, edit);
+    const dismiss = () => {
+      edit.dismissed = true;
+      close();
+      redraw();
+    };
+    const acceptButton = actionButton('Accept', 'S', accept);
+    acceptButton.className = 'accept';
+    show(box.left - 16, box.bottom, element('strong', 'Spellit · ' + edit.category), fix, element('p', edit.reason),
+      acceptButton, actionButton('Dismiss', 'D', dismiss));
+    correction = { accept, dismiss };
   }
 
   function underline(item, edit, left, right, top, bottom) {
@@ -200,7 +221,10 @@ function createSpellitOverlay(apply, redraw) {
   for (const event of ['scroll', 'resize']) window.addEventListener(event, e => {
     if (e.target !== popup) { close(); redraw(); }
   }, true);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') close();
+    else if (correction && (event.target === host || event.target === document.body)) shortcut(event);
+  }, true);
   root.addEventListener('mousedown', event => event.preventDefault());
   return { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted };
 }

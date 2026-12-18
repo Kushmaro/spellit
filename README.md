@@ -26,7 +26,9 @@ Live checking defaults to on once you connect a key. The panel can stay closed. 
 
 Select text within one paragraph or place your cursor in it, then press **⌘S**. Spellit checks the paragraph immediately, even when automatic checking is off. If the paragraph already has suggestions, the shortcut shows them again without a new request. If Spellit cannot identify a single paragraph, select the full paragraph and try again. For multiple paragraphs or more than 4,000 UTF-16 units, use the side panel.
 
-With a key connected, ⌘S replaces Save only in the Google Docs editor and Gmail message body. It leaves the selection intact. Each new check counts toward the usage shown in the panel.
+With a correction open, press **⌘S** to accept it or **⌘D** to dismiss it. Both work after hovering or clicking and use no additional tokens. **Esc** closes the popup without dismissing the suggestion.
+
+With a key connected, ⌘S replaces Save in the Google Docs editor and Gmail message body. When no correction is open, ⌘D keeps its usual browser behavior. Each new check counts toward the usage shown in the panel.
 
 ## Check a passage manually
 

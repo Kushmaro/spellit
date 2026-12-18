@@ -40,6 +40,11 @@ const fixture = `<!doctype html>
     line.setAttribute('width', value.length * 10);
   }
   frame.addEventListener('keydown', event => {
+    if (event.metaKey && event.key === 'd') {
+      if (!event.defaultPrevented) window.bookmarks = (window.bookmarks || 0) + 1;
+      event.preventDefault();
+      return;
+    }
     event.preventDefault();
     if (event.metaKey && event.key === 's') {
       window.saved = true;
@@ -128,9 +133,11 @@ async function run() {
     await doc.waitForFunction(() => document.querySelector('#spellit-inline').shadowRoot.querySelector('.line')?.getBoundingClientRect().y < 150);
     await doc.evaluate(() => { window.mismatch = true; });
     await lines.first().click();
-    await card.getByText('Accept').click();
+    await doc.keyboard.press('Meta+s');
     await card.getByText('Copy fix').waitFor();
     assert.equal(await doc.evaluate(() => window.pastes), undefined);
+    await doc.keyboard.press('Meta+d');
+    assert.equal(await doc.evaluate(() => window.bookmarks), 1);
     await doc.evaluate(() => { window.mismatch = false; });
     await card.getByText('Close').click();
     await lines.first().click();
@@ -141,8 +148,13 @@ async function run() {
     assert.equal(await lines.count(), 1);
     assert(Math.abs((await lines.first().boundingBox()).x - 190) < 1);
     await lines.first().click();
-    await card.getByText('Dismiss').click();
+    await doc.keyboard.press('Meta+d');
     await lines.first().waitFor({ state: 'detached' });
+    assert.equal(await doc.evaluate(() => window.bookmarks), 1);
+    assert.equal(await doc.getAttribute('#line', 'aria-label'), 'goes hom');
+    await doc.keyboard.press('Meta+d');
+    assert.equal(await doc.evaluate(() => window.bookmarks), 2);
+    assert.equal((await inputs()).length, 1);
     const panel = await b.newPage();
     await panel.addInitScript(() => {
       chrome.runtime.sendNativeMessage = async () => ({ connected: true });
@@ -258,7 +270,7 @@ async function run() {
     await card.locator('.fix').waitFor({ state: 'detached' });
     await lines.first().hover();
     await card.locator('.fix').waitFor();
-    await card.getByText('Accept').click();
+    await doc.keyboard.press('Meta+s');
     await doc.waitForFunction(() => document.getElementById('line').getAttribute('aria-label').includes('mentioned'));
     assert.equal(await doc.getAttribute('#line', 'aria-label'), sample.replace('mention', 'mentioned'));
     assert.equal(await doc.evaluate(() => window.pastes), 1);
