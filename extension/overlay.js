@@ -9,21 +9,33 @@ function createSpellitOverlay(apply, redraw) {
   style.textContent = `
     button { font: 600 13px/1.4 system-ui; cursor:pointer; padding:7px 12px; border-radius:7px; border:0; background:#efedff; color:#5142ca }
     button:hover { background:#dedaff }
-    .line { pointer-events:auto; position:fixed; padding:0; height:7px; border-radius:0; background:transparent; border-bottom:2px solid var(--color) }
-    .line:hover { background:color-mix(in srgb, var(--color) 16%, transparent) }
+    .line { pointer-events:auto; position:fixed; padding:0; height:6px; border-radius:0; background:transparent; border-bottom:2px solid #5142ca }
+    .line:hover { background:#5142ca22 }
     .card { position:fixed; pointer-events:auto; z-index:1; color:#202132; background:white; border:1px solid #dddde8; border-radius:12px;
-      padding:14px; width:min(270px, 85vw); box-sizing:border-box; font:14px/1.45 system-ui; box-shadow:0 6px 25px #17173526; overflow-wrap:anywhere; max-height:70vh; overflow:auto }
+      padding:16px; width:min(344px, 90vw); box-sizing:border-box; font:14px/1.45 system-ui; box-shadow:0 6px 25px #17173526; overflow-wrap:anywhere; max-height:70vh; overflow:auto; overscroll-behavior:contain }
     .card:empty { display:none }
     strong { font-size:12px; color:#5142ca }
     p { margin:8px 0 12px; font-size:13px; color:#55586a }
-    .fix { margin:7px 0; font-size:16px; font-weight:600; color:#5142ca; white-space:pre-wrap }
+    .fix { margin:9px 0; font-size:16px; line-height:1.55; white-space:pre-wrap }
+    ins { background:#efedff; color:#5142ca; font-weight:600; text-decoration:none; border-radius:3px }
+    .accept { color:white; background:#5142ca }
+    .accept:hover { background:#3f31aa }
     button + button { margin-left:6px; background:white; color:#626479 }
   `;
   popup.className = 'card';
+  popup.setAttribute('role', 'region');
+  popup.setAttribute('aria-label', 'Spellit');
   root.append(style, marks, popup);
   document.body.append(host);
 
+  let hover;
+  let hoverTimer;
+  let leaveTimer;
   function close() {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    leaveTimer = null;
+    hover = null;
     popup.replaceChildren();
   }
 
@@ -37,6 +49,7 @@ function createSpellitOverlay(apply, redraw) {
   }
 
   function show(x, y, ...children) {
+    close();
     popup.replaceChildren(...children);
     popup.style.left = Math.max(8, Math.min(x, innerWidth - popup.offsetWidth - 8)) + 'px';
     popup.style.top = (y + popup.offsetHeight + 10 < innerHeight ? y + 6 : Math.max(8, y - popup.offsetHeight - 22)) + 'px';
@@ -54,30 +67,90 @@ function createSpellitOverlay(apply, redraw) {
     return !event.repeat;
   }
 
+  const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+
+  function remember(results, text, edits) {
+    results.set(text, edits);
+    if (results.size > 40) results.delete(results.keys().next().value);
+  }
+
+  // When the writer continues with a new sentence, keep the already checked
+  // sentences marked and send only the new text. Never split inside a sentence.
+  function reviewedPrefix(text, results) {
+    let length = 0;
+    let edits = [];
+    for (const [previous, suggestions] of results) {
+      if (previous.length <= length || previous.length >= text.length || !text.startsWith(previous)) continue;
+      const last = sentences.segment(text).containing(previous.length - 1);
+      const boundary = last.index + last.segment.length;
+      if (!text.slice(previous.length, boundary).trim()) {
+        length = boundary;
+        edits = suggestions;
+      }
+    }
+    return { length, edits };
+  }
+
+  function reviewed(text, results) {
+    if (results.has(text)) return { length: text.length, edits: results.get(text) };
+    return reviewedPrefix(text, results);
+  }
+
+  function accepted(text, edit, results) {
+    const { length, edits } = reviewed(text, results);
+    if (!edits.includes(edit)) return;
+    // Keep offsets for the portion already reviewed. Any new suffix still needs checking.
+    const revised = text.slice(0, edit.start) + edit.replacement + text.slice(edit.end, length);
+    const shift = edit.replacement.length - edit.original.length;
+    remember(results, revised, edits.filter(other => other !== edit).map(other => other.start < edit.end ? other :
+      { ...other, start: other.start + shift, end: other.end + shift }));
+  }
+
   // A shortcut and a scheduled live check can overlap. Share the API call.
   const pending = new Map();
-  async function proofread(text, manual) {
+  async function proofread(text, manual, results) {
+    const cached = results.get(text);
+    if (manual && cached?.length) {
+      close();
+      for (const edit of cached) edit.dismissed = false;
+      return { edits: cached };
+    }
+    const prefix = reviewedPrefix(text, results);
+    const input = text.slice(prefix.length);
+    if (!input.trim()) return { edits: prefix.edits };
     if (manual) notice('Checking paragraph…');
     const progress = popup.firstChild;
-    if (!pending.has(text)) {
-      pending.set(text, chrome.runtime.sendMessage({ type: 'proofread', text, manual })
-        .catch(() => null).finally(() => pending.delete(text)));
+    if (!pending.has(input)) {
+      pending.set(input, chrome.runtime.sendMessage({ type: 'proofread', text: input, manual })
+        .catch(() => null).finally(() => pending.delete(input)));
     }
-    const reply = await pending.get(text);
+    let reply = await pending.get(input);
+    if (prefix.length && reply?.edits) {
+      const shifted = reply.edits.map(edit => ({ ...edit, start: edit.start + prefix.length, end: edit.end + prefix.length }));
+      reply = { ...reply, edits: [...prefix.edits, ...shifted] };
+    }
     if (manual && progress === popup.firstChild) {
       close();
-      if (reply?.edits?.length === 0) notice('No suggestions for this paragraph.');
+      if (reply?.edits?.length === 0) notice(reply.skipped
+        ? 'Spellit couldn’t locate the suggested change. Try selecting a shorter passage in the side panel.'
+        : 'No suggestions for this paragraph.');
     }
     return reply;
   }
 
   function suggest(item, edit, line) {
-    const fix = element('div', edit.replacement);
+    const parts = sentences.segment(item.text);
+    const first = parts.containing(edit.start);
+    const last = parts.containing(edit.end - 1);
+    const fix = element('div', '');
+    fix.append(item.text.slice(first.index, edit.start).trimStart(), element('ins', edit.replacement),
+      item.text.slice(edit.end, last.index + last.segment.length).trimEnd());
     fix.dir = 'auto';
     fix.className = 'fix';
     const box = line.getBoundingClientRect();
-    show(box.left, box.bottom, element('strong', 'Spellit · ' + edit.category), fix, element('p', edit.reason),
-      element('button', 'Accept', () => apply(item, edit)),
+    const accept = element('button', 'Accept', () => apply(item, edit));
+    accept.className = 'accept';
+    show(box.left - 16, box.bottom, element('strong', 'Spellit · ' + edit.category), fix, element('p', edit.reason), accept,
       element('button', 'Dismiss', () => {
         edit.dismissed = true;
         close();
@@ -85,18 +158,49 @@ function createSpellitOverlay(apply, redraw) {
       }));
   }
 
-  function underline(item, edit, left, right, bottom) {
+  function underline(item, edit, left, right, top, bottom) {
     const line = element('button', '', () => suggest(item, edit, line));
     line.className = 'line';
     line.setAttribute('aria-label', edit.category + ' · ' + edit.original);
-    const colors = { Spelling: '#e32b51', Grammar: '#385fe0', Clarity: '#9240d1', Punctuation: '#ca7310' };
-    line.style.cssText = `left:${left}px;top:${bottom - 5}px;width:${right - left}px;--color:${colors[edit.category]}`;
+    line.style.cssText = `left:${left}px;top:${bottom - 4}px;width:${right - left}px`;
+    line.containsPoint = (x, y) => left <= x && x <= right && top <= y && y <= bottom + 2;
+    line.preview = () => suggest(item, edit, line);
     marks.append(line);
   }
 
+  // Hit-test the word without placing a click-blocking layer over the text.
+  // Leave time to cross the gap between the word and the suggestion.
+  document.addEventListener('pointermove', event => {
+    if (event.buttons || event.pointerType === 'touch' || (!hover && (!marks.childElementCount || popup.firstChild))) return;
+    if (event.composedPath().includes(popup)) {
+      clearTimeout(leaveTimer);
+      leaveTimer = null;
+      return;
+    }
+    const line = Array.prototype.find.call(marks.children, node => node.containsPoint(event.clientX, event.clientY));
+    if (!line) {
+      clearTimeout(hoverTimer);
+      if (hover && !popup.firstChild) hover = null;
+      if (hover && !leaveTimer) leaveTimer = setTimeout(close, 300);
+      return;
+    }
+    clearTimeout(leaveTimer);
+    leaveTimer = null;
+    if (hover === line) return;
+    clearTimeout(hoverTimer);
+    hover = line;
+    hoverTimer = setTimeout(() => {
+      if (!line.isConnected) return close();
+      line.preview();
+      hover = line;
+    }, 160);
+  }, true);
+
   document.addEventListener('pointerdown', event => { if (event.target !== host) close(); }, true);
-  for (const event of ['scroll', 'resize']) window.addEventListener(event, () => { close(); redraw(); }, true);
+  for (const event of ['scroll', 'resize']) window.addEventListener(event, e => {
+    if (e.target !== popup) { close(); redraw(); }
+  }, true);
   document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); }, true);
   root.addEventListener('mousedown', event => event.preventDefault());
-  return { marks, close, show, notice, element, underline, shortcut, proofread };
+  return { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted };
 }

@@ -80,7 +80,11 @@ async function run() {
     assert.deepEqual(await inputs(), ['She go hom']);
     assert.equal(await marks.count(), 2);
     assert.equal(await page.locator('#compose #spellit-inline').count(), 0);
-    await marks.first().click();
+    await marks.first().hover();
+    await popup.locator('ins').waitFor();
+    assert.equal(await popup.locator('.fix').textContent(), 'She goes hom');
+    assert.equal(await popup.locator('ins').textContent(), 'goes');
+    assert.equal((await inputs()).length, 1);
     await popup.getByText('Accept').click();
     await page.waitForFunction(() => document.getElementById('line').innerText === 'She goes hom');
     assert.equal(await page.innerText('#line b'), 'She');

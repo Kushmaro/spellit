@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkWriting, splitText, matchEdits, revisedText, LIMIT } from '../extension/checker.js';
+import { checkWriting, splitText, matchEdits, revisedText, inlineEdit, LIMIT } from '../extension/checker.js';
 import { addUsage, formatCost } from '../extension/usage.js';
 
 const edit = (original, replacement) => ({ original, replacement, category: 'Grammar', reason: 'Fix' });
@@ -29,6 +29,20 @@ test('applies only accepted edits in text order, preserving whitespace and Unico
   assert.equal(revisedText(text, edits), '🍐 He goes.\n  This are wrong. ');
   edits[1].decision = 'dismissed';
   assert.equal(revisedText(text, edits), '🍐 He goes.\n  This are wrong. ');
+});
+
+test('locates a unique smart-quote match and limits the fix to whole changed words', () => {
+  const text = '• Pricing isn’t mention anywhere.';
+  const suggestion = edit("Pricing isn't mention anywhere", "Pricing isn't mentioned anywhere");
+  const [match] = matchEdits(text, [suggestion]);
+  assert.equal(match.original, 'mention');
+  assert.equal(match.replacement, 'mentioned');
+  assert.equal(text.slice(match.start, match.end), 'mention');
+  assert.deepEqual(matchEdits(text + text, [suggestion]), []);
+  const [exact] = matchEdits('She go home.', [edit('She go home', 'She goes home')]);
+  assert.deepEqual(inlineEdit(exact), { ...edit('go', 'goes'), start: 4, end: 6 });
+  const addition = { ...edit('she', 'she is'), start: 0, end: 3 };
+  assert.deepEqual(inlineEdit(addition), addition);
 });
 
 test('long passages round-trip without broken surrogate pairs', () => {
