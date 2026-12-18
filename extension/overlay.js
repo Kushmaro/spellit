@@ -16,7 +16,7 @@ function createSpellitOverlay(apply, redraw) {
     .card:empty { display:none }
     strong { font-size:12px; color:#5142ca }
     p { margin:8px 0 12px; font-size:13px; color:#55586a }
-    .fix { margin:7px 0; font-size:16px; font-weight:600; color:#08744d; white-space:pre-wrap }
+    .fix { margin:7px 0; font-size:16px; font-weight:600; color:#5142ca; white-space:pre-wrap }
     button + button { margin-left:6px; background:white; color:#626479 }
   `;
   popup.className = 'card';
