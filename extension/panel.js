@@ -1,0 +1,223 @@
+import { checkWriting, LIMIT, revisedText } from './checker.js';
+import { readSelection, replaceSelection } from './docs.js';
+
+const $ = selector => document.querySelector(selector);
+const draft = $('#draft');
+const settings = $('dialog');
+let source = null;
+let review = null;
+let request = null;
+let connected = false;
+let history = [];
+
+function feedback(message = '', error = false) {
+  $('#feedback').hidden = !message;
+  $('#feedback').textContent = message;
+  $('#feedback').classList.toggle('error', error);
+}
+
+function updateDraft() {
+  const count = draft.value.match(/\S+/gu)?.length || 0;
+  $('#words').textContent = count.toLocaleString() + (count === 1 ? ' word' : ' words');
+  $('#origin').textContent = source ? 'Google Docs' : '';
+  $('#clear').hidden = !draft.value || !!request;
+  $('#import').disabled = !!request;
+  draft.readOnly = !!request;
+  $('#cancel').hidden = !request;
+  $('#check').disabled = !!request || (connected && (!count || draft.value.length > LIMIT));
+  $('#check').setAttribute('aria-busy', String(!!request));
+  $('#settings').disabled = !!request;
+  $('#action').textContent = request ? 'Checking…' : connected ? 'Check writing' : 'Connect OpenAI';
+  $('#privacy').textContent = connected
+    ? 'Only checked text goes to OpenAI · GPT-6 Luna'
+    : 'Use your own API key to check writing with GPT-6 Luna.';
+  if (draft.value.length > LIMIT) feedback('Choose up to 40,000 characters for each check.', true);
+}
+
+function setConnected(value) {
+  connected = value;
+  $('#forget').hidden = !value;
+  $('#save').textContent = value ? 'Update key' : 'Save key';
+  updateDraft();
+}
+
+$('#settings').onclick = () => settings.showModal();
+$('#close').onclick = () => settings.close();
+settings.onclose = () => { $('#key').value = ''; };
+$('#connect').onsubmit = async event => {
+  event.preventDefault();
+  await chrome.storage.session.set({ apiKey: $('#key').value });
+  setConnected(true);
+  settings.close();
+  feedback('Key saved for this session.');
+};
+$('#forget').onclick = async () => {
+  await chrome.storage.session.remove('apiKey');
+  setConnected(false);
+  settings.close();
+  feedback('Key removed.');
+};
+chrome.storage.session.onChanged.addListener(changes => {
+  if (changes.apiKey) setConnected(!!changes.apiKey.newValue);
+});
+setConnected(!!(await chrome.storage.session.get('apiKey')).apiKey);
+
+draft.oninput = () => {
+  feedback();
+  updateDraft();
+};
+$('#clear').onclick = () => {
+  source = null;
+  draft.value = '';
+  draft.oninput();
+  draft.focus();
+};
+$('#import').onclick = async () => {
+  feedback();
+  try {
+    const next = await readSelection();
+    if (draft.value && draft.value !== next.original && !confirm('Replace the text in Spellit with this selection?')) return;
+    source = next;
+    draft.value = source.original;
+    updateDraft();
+  } catch (error) {
+    feedback(error.message, true);
+  }
+};
+
+$('#check').onclick = async () => {
+  if (!connected) return settings.showModal();
+  request = new AbortController();
+  feedback();
+  updateDraft();
+  try {
+    const { apiKey } = await chrome.storage.session.get('apiKey');
+    if (!apiKey) return settings.showModal();
+    review = await checkWriting(draft.value, apiKey, request.signal, (part, total) => {
+      if (total > 1) $('#action').textContent = 'Checking ' + part + ' of ' + total + '…';
+    });
+    history = [];
+    $('#compose').hidden = true;
+    $('#review').hidden = false;
+    render();
+    window.scrollTo(0, 0);
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    if (error.name === 'TimeoutError') feedback('OpenAI took too long. Try a shorter passage.', true);
+    else if (error instanceof TypeError || error instanceof SyntaxError) {
+      feedback('No usable response from OpenAI. Check your connection and try again.', true);
+    } else feedback(error.message, true);
+  } finally {
+    request = null;
+    updateDraft();
+  }
+};
+$('#cancel').onclick = () => request?.abort();
+
+function decide(edits, decision) {
+  history.push(edits);
+  for (const edit of edits) edit.decision = decision;
+  render();
+}
+
+function suggestion(edit) {
+  const item = $('#suggestion').content.firstElementChild.cloneNode(true);
+  item.className = edit.category;
+  item.querySelector('.category').textContent = edit.category;
+  item.querySelector('del').textContent = edit.original;
+  item.querySelector('ins').textContent = edit.replacement;
+  item.querySelector('p').textContent = edit.reason;
+  item.querySelector('.accept').onclick = () => decide([edit], 'accepted');
+  item.querySelector('.dismiss').onclick = () => decide([edit], 'dismissed');
+  return item;
+}
+
+function render() {
+  feedback();
+  const { edits, skipped } = review;
+  const pending = edits.filter(edit => !edit.decision);
+  const preview = $('#preview');
+  const list = $('#suggestions');
+  const scroll = preview.scrollTop;
+  preview.replaceChildren();
+  list.replaceChildren();
+  let cursor = 0;
+  for (const edit of edits) {
+    preview.append(draft.value.slice(cursor, edit.start));
+    if (edit.decision === 'accepted') {
+      const insert = document.createElement('ins');
+      insert.textContent = edit.replacement;
+      preview.append(insert);
+    } else if (edit.decision === 'dismissed') {
+      preview.append(edit.original);
+    } else {
+      const item = suggestion(edit);
+      list.append(item);
+      const mark = document.createElement('button');
+      mark.className = edit.category;
+      mark.textContent = edit.original;
+      mark.title = edit.replacement;
+      mark.onclick = () => {
+        item.focus({ preventScroll: true });
+        item.scrollIntoView({ block: 'center' });
+      };
+      preview.append(mark);
+    }
+    cursor = edit.end;
+  }
+  preview.append(draft.value.slice(cursor));
+  preview.scrollTop = scroll;
+  $('#summary').textContent = pending.length
+    ? pending.length + (pending.length === 1 ? ' suggestion' : ' suggestions')
+    : edits.length ? 'Review complete' : skipped ? 'No matching suggestions' : 'No issues found';
+  $('#skipped').hidden = !skipped;
+  $('#skipped').textContent = 'Skipped ' + skipped + ' unmatched or overlapping ' +
+    (skipped === 1 ? 'edit.' : 'edits.') + ' Try a shorter selection.';
+  $('#acceptAll').hidden = !pending.length;
+  $('#acceptAll').onclick = () => decide(pending, 'accepted');
+  $('#undo').disabled = !history.length;
+  $('footer').hidden = false;
+  $('#replace').hidden = $('#format').hidden = !source;
+  $('#replace').disabled = !source || revisedText(draft.value, edits) === source.original;
+  $('#copy').className = source ? 'secondary' : 'primary';
+}
+
+$('#undo').onclick = () => {
+  for (const edit of history.pop()) delete edit.decision;
+  render();
+};
+$('#edit').onclick = () => {
+  draft.value = revisedText(draft.value, review.edits);
+  review = null;
+  history = [];
+  $('#review').hidden = $('footer').hidden = true;
+  $('#compose').hidden = false;
+  $('#suggestions').replaceChildren();
+  $('#preview').replaceChildren();
+  $('#acceptAll').onclick = null;
+  draft.oninput();
+  draft.focus();
+};
+$('#copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(revisedText(draft.value, review.edits));
+    feedback('Copied with accepted changes.');
+  } catch {
+    feedback('Chrome blocked copying. Select the text in the preview and copy it manually.', true);
+  }
+};
+$('#replace').onclick = async () => {
+  $('#review').inert = true;
+  $('#replace').disabled = true;
+  try {
+    await replaceSelection(source, revisedText(draft.value, review.edits));
+    source = null;
+    render();
+    feedback('Edit sent to Docs. Check the document. If unchanged, copy and paste the revision.');
+  } catch (error) {
+    $('#replace').disabled = false;
+    feedback(error.message, true);
+  } finally {
+    $('#review').inert = false;
+  }
+};

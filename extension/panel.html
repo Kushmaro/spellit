@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spellit</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <header>
+    <img src="icons/mark.svg" alt="" width="31" height="31">
+    <strong>Spellit</strong>
+    <button id="settings" class="icon push" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+    </button>
+  </header>
+  <main>
+    <section id="compose">
+      <h1>Check your writing</h1>
+      <p>Select a passage in Google Docs or paste your text below.</p>
+      <div class="paper">
+        <div class="row tools">
+          <button id="import" class="link">
+            <svg viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/></svg>
+            Use selection
+          </button>
+          <button id="clear" class="push quiet" hidden>Clear</button>
+        </div>
+        <textarea id="draft" dir="auto" aria-label="Text to check" placeholder="Paste or type here…" spellcheck="false"></textarea>
+        <div class="row metrics">
+          <span id="origin"></span><span class="push" id="words">0 words</span>
+        </div>
+      </div>
+      <button id="check" class="primary wide">
+        <svg viewBox="0 0 24 24"><path d="m3 17 1-4L15 2l4 4L8 17l-5 1ZM13 5l4 4M12 19l3 3 6-7"/></svg>
+        <span id="action">Check writing</span>
+      </button>
+      <button id="cancel" class="secondary wide" hidden>Cancel</button>
+      <p class="note" id="privacy"></p>
+    </section>
+    <section id="review" hidden>
+      <div class="row">
+        <button id="edit" class="link"><svg viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg>Edit text</button>
+        <button id="undo" class="push quiet">Undo</button>
+      </div>
+      <div id="preview" dir="auto" class="paper" tabindex="0" aria-label="Revised text"></div>
+      <div class="row heading">
+        <h2 id="summary" aria-live="polite"></h2>
+        <button id="acceptAll" class="link push">Accept all</button>
+      </div>
+      <p id="skipped" class="note" hidden></p>
+      <div id="suggestions"></div>
+    </section>
+    <div class="bottom">
+      <div id="feedback" role="status" hidden></div>
+      <footer hidden>
+        <div class="row">
+          <button id="replace" class="primary">Replace selection</button>
+          <button id="copy" class="secondary">
+            <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg>Copy
+          </button>
+        </div>
+        <p class="note" id="format">Replacement uses plain text. Formatting may change.</p>
+      </footer>
+    </div>
+  </main>
+  <dialog aria-labelledby="dialogTitle">
+    <form id="connect">
+      <div class="row">
+        <h2 id="dialogTitle">OpenAI settings</h2>
+        <button class="push icon" type="button" id="close" aria-label="Close settings">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+      </div>
+      <p>Spellit sends your text directly to GPT-6 Luna when you check it. Your OpenAI account pays for each check.</p>
+      <label for="key">OpenAI API key</label>
+      <input type="password" id="key" placeholder="sk-…" autocomplete="off" required pattern="\S+" title="Enter your key without spaces">
+      <p class="note">Kept in this Chrome session only. Restarting Chrome clears the key.</p>
+      <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get an API key ↗</a>
+      <button id="save" class="primary wide">Save key</button>
+      <button type="button" class="quiet wide" id="forget" hidden>Forget key</button>
+    </form>
+  </dialog>
+  <template id="suggestion">
+    <article tabindex="-1">
+      <div class="category"></div>
+      <div class="diff" dir="auto"><del></del> <span aria-hidden="true">→</span> <ins></ins></div>
+      <p dir="auto"></p>
+      <div class="row">
+        <button class="accept">Accept</button>
+        <button class="dismiss quiet">Dismiss</button>
+      </div>
+    </article>
+  </template>
+</body>
+</html>
