@@ -81,7 +81,7 @@ async function run() {
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
         ]});
       };
-      await chrome.storage.session.set({ apiKey: 'sk-test' });
+      await chrome.storage.local.set({ apiKey: 'sk-test' });
     });
     const inputs = () => sw.evaluate(() => self.inputs);
     await b.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: fixture }));
@@ -129,16 +129,16 @@ async function run() {
     await sw.evaluate(() => { self.delay = false; self.resume(); });
     await doc.waitForTimeout(400);
     assert.equal(await lines.count(), 0);
-    await sw.evaluate(() => chrome.storage.session.set({ live: false }));
+    await sw.evaluate(() => chrome.storage.local.set({ live: false }));
     await doc.waitForTimeout(150);
     await doc.keyboard.type(' go');
     await doc.waitForTimeout(1400);
     assert.equal((await inputs()).length, 2);
-    await sw.evaluate(() => chrome.storage.session.set({ live: true }));
+    await sw.evaluate(() => chrome.storage.local.set({ live: true }));
     await doc.waitForTimeout(150);
     await doc.keyboard.type(' now');
     await lines.first().waitFor();
-    await sw.evaluate(() => chrome.storage.session.remove('apiKey'));
+    await sw.evaluate(() => chrome.storage.local.remove('apiKey'));
     await lines.first().waitFor({ state: 'detached' });
     console.log('Live checking, positioning, dismissal, verified paste, stale responses and pause/resume passed.');
   } finally { await b.close(); }

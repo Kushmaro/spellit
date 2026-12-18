@@ -2,18 +2,34 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const dir = path.resolve(__dirname, '../extension');
 const original = 'She write very well. I thnk it is clear.';
 
 async function run() {
-  const browser = await chromium.launchPersistentContext('', {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'spellit-'));
+  const launch = () => chromium.launchPersistentContext(profile, {
     channel: 'chromium', headless: true, viewport: { width: 360, height: 740 },
     args: ['--disable-extensions-except=' + dir, '--load-extension=' + dir]
   });
+  let browser = await launch();
   try {
     browser.setDefaultTimeout(5000);
     const worker = browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker');
     const url = new URL('panel.html', worker.url()).href;
+    const setup = await browser.newPage();
+    await setup.goto(url);
+    await setup.getByText('Connect OpenAI', { exact: true }).click();
+    await setup.fill('#key', 'sk-test');
+    await setup.click('#save');
+    await setup.getByText('Check writing', { exact: true }).waitFor();
+    assert(await setup.evaluate(async () => !(await chrome.storage.sync.get('apiKey')).apiKey));
+    await setup.uncheck('#live');
+    await setup.getByText('Only manual checks will run.').waitFor();
+    await browser.close();
+    browser = await launch();
+    browser.setDefaultTimeout(5000);
     let calls = 0;
     await browser.route('https://**/*', route => {
       const req = route.request();
@@ -56,12 +72,13 @@ async function run() {
     async function screenshot(name) {
       if (process.env.SCREENSHOTS) await panel.screenshot({animations: 'disabled', path: path.join(process.env.SCREENSHOTS, name + '.png')});
     }
-    await panel.click('#check');
-    await panel.fill('#key', 'sk-test');
-    await screenshot('connect');
-    await panel.click('#save');
-    await panel.reload();
     await panel.getByText('Check writing', {exact:true}).waitFor();
+    assert.equal(await panel.isChecked('#live'), false);
+    await panel.click('#settings');
+    assert.equal(await panel.inputValue('#key'), '');
+    await screenshot('connect');
+    await panel.click('#close');
+    await panel.check('#live');
     await screenshot('start');
     const docs = await browser.newPage();
     await docs.goto('https://docs.google.com/document/d/test/edit');
@@ -111,9 +128,18 @@ async function run() {
     assert.equal(await panel.evaluate(() => window.copied), 'She writes very well. I think it is clear.');
     await panel.click('#settings');
     await panel.click('#forget');
-    assert.equal(await panel.evaluate(async () => (await chrome.storage.session.get('apiKey')).apiKey), undefined);
+    await panel.getByText('Key removed.').waitFor();
     assert.deepEqual(errors, []);
-    console.log('Chrome extension flow passed.');
-  } finally { await browser.close(); }
+    await browser.close();
+    browser = await launch();
+    const reopened = await browser.newPage();
+    await reopened.goto(url);
+    await reopened.getByText('Connect OpenAI', { exact: true }).waitFor({ timeout: 5000 });
+    assert(await reopened.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
+    console.log('Chrome extension flow, restart persistence and key removal passed.');
+  } finally {
+    await browser.close();
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

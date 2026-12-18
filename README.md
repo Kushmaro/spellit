@@ -30,7 +30,9 @@ For imported text, **Replace selection** sends the preview to the original Doc. 
 
 Each API call incurs usage on your OpenAI project. Spellit sends text directly to OpenAI with `store: false`. [OpenAI's API data policies](https://developers.openai.com/api/docs/guides/your-data) apply. Only check text you are authorized to share. Spellit has no analytics or third-party server.
 
-The API key and live switch use [Chrome session storage](https://developer.chrome.com/docs/extensions/reference/api/storage#property-session). Restarting Chrome or reloading the extension clears the key and resets the switch. **Forget key** in Settings disconnects all tabs. The key stays in extension contexts and never goes to the Google Docs page. The panel draft lives in memory. Each Docs tab keeps up to 40 recent paragraph results in memory to avoid rechecking unchanged text.
+Spellit remembers your API key and live-checking preference across browser restarts and extension reloads in [local Chrome extension storage](https://developer.chrome.com/docs/extensions/reference/api/storage#property-local). After upgrading from the session-only version, enter the key once more. **Settings → Forget key** removes the saved key and disconnects all tabs. Uninstalling Spellit clears both settings.
+
+Only the extension panel and background worker have access to the saved key. Spellit never sends it to Google Docs or Chrome Sync. [Chrome extension storage is unencrypted](https://developer.chrome.com/docs/extensions/develop/security-privacy/user-privacy), so someone with access to your profile files could read it. The panel draft lives in memory. Each Docs tab keeps up to 40 recent paragraph results in memory to avoid rechecking unchanged text.
 
 Browser-side keys carry risk. Use a separate restricted key on a trusted profile and monitor spending. [OpenAI recommends a server-side key for distributed apps](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
 

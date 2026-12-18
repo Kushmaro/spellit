@@ -1,13 +1,15 @@
 import { checkWriting } from './checker.js';
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
 async function liveSettings() {
-  const { apiKey, live = true } = await chrome.storage.session.get(['apiKey', 'live']);
+  await storageReady;
+  const { apiKey, live = true } = await chrome.storage.local.get(['apiKey', 'live']);
   return { apiKey, enabled: !!apiKey && live };
 }
 
-chrome.storage.session.onChanged.addListener(async () => {
+chrome.storage.local.onChanged.addListener(async () => {
   const { enabled } = await liveSettings();
   const tabs = await chrome.tabs.query({ url: 'https://docs.google.com/document/*' });
   for (const tab of tabs) {

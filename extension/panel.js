@@ -1,6 +1,8 @@
 import { checkWriting, LIMIT, revisedText } from './checker.js';
 import { readSelection, replaceSelection } from './docs.js';
 
+await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+
 const $ = selector => document.querySelector(selector);
 const draft = $('#draft');
 const settings = $('dialog');
@@ -40,7 +42,7 @@ function updateLive(live) {
     ? 'Edited paragraphs go to OpenAI after a pause. Click an underline in Docs to review a fix.'
     : 'Connect OpenAI to check edited paragraphs automatically after a pause.';
 }
-$('#live').onchange = () => chrome.storage.session.set({ live: $('#live').checked });
+$('#live').onchange = () => chrome.storage.local.set({ live: $('#live').checked });
 
 function setConnected(value) {
   connected = value;
@@ -55,23 +57,23 @@ $('#close').onclick = () => settings.close();
 settings.onclose = () => { $('#key').value = ''; };
 $('#connect').onsubmit = async event => {
   event.preventDefault();
-  await chrome.storage.session.set({ apiKey: $('#key').value });
+  await chrome.storage.local.set({ apiKey: $('#key').value });
   setConnected(true);
   settings.close();
-  feedback('Key saved for this session.');
+  feedback('Key saved on this device.');
 };
 $('#forget').onclick = async () => {
-  await chrome.storage.session.remove('apiKey');
+  await chrome.storage.local.remove('apiKey');
   setConnected(false);
   settings.close();
   feedback('Key removed.');
 };
-chrome.storage.session.onChanged.addListener(changes => {
+chrome.storage.local.onChanged.addListener(changes => {
   if (changes.apiKey) setConnected(!!changes.apiKey.newValue);
   if (changes.live) updateLive(changes.live.newValue);
 });
-updateLive((await chrome.storage.session.get('live')).live ?? true);
-setConnected(!!(await chrome.storage.session.get('apiKey')).apiKey);
+updateLive((await chrome.storage.local.get('live')).live ?? true);
+setConnected(!!(await chrome.storage.local.get('apiKey')).apiKey);
 
 draft.oninput = () => {
   feedback();
@@ -102,7 +104,7 @@ $('#check').onclick = async () => {
   feedback();
   updateDraft();
   try {
-    const { apiKey } = await chrome.storage.session.get('apiKey');
+    const { apiKey } = await chrome.storage.local.get('apiKey');
     if (!apiKey) return settings.showModal();
     review = await checkWriting(draft.value, apiKey, request.signal, (part, total) => {
       if (total > 1) $('#action').textContent = 'Checking ' + part + ' of ' + total + '…';
