@@ -2,31 +2,10 @@
   const selector = '.kix-canvas-tile-text g[role="paragraph"]';
   const measure = document.createElement('canvas').getContext('2d');
   const results = new Map();
-  const host = document.createElement('div');
-  host.id = 'spellit-inline';
-  host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:1000';
-  const root = host.attachShadow({ mode: 'open' });
-  const marks = document.createElement('div');
-  const popup = document.createElement('div');
-  const style = document.createElement('style');
-  style.textContent = `
-    button { font: 600 13px/1.4 system-ui; cursor:pointer; padding:7px 12px; border-radius:7px; border:0; background:#efedff; color:#5142ca }
-    button:hover { background:#dedaff }
-    .line { pointer-events:auto; position:fixed; padding:0; height:7px; border-radius:0; background:transparent; border-bottom:2px solid var(--color) }
-    .line:hover { background:color-mix(in srgb, var(--color) 16%, transparent) }
-    .card { position:fixed; pointer-events:auto; z-index:1; color:#202132; background:white; border:1px solid #dddde8; border-radius:12px;
-      padding:14px; width:min(270px, 85vw); box-sizing:border-box; font:14px/1.45 system-ui; box-shadow:0 6px 25px #17173526; overflow-wrap:anywhere; max-height:70vh; overflow:auto }
-    .card:empty { display:none }
-    strong { font-size:12px; color:#5142ca }
-    p { margin:8px 0 12px; font-size:13px; color:#55586a }
-    .fix { margin:7px 0; font-size:16px; font-weight:600; color:#08744d; white-space:pre-wrap }
-    button + button { margin-left:6px; background:white; color:#626479 }
-  `;
-  popup.className = 'card';
-  root.append(style, marks, popup);
-  document.body.append(host);
+  const { marks, close, show, notice, element, underline, shortcut, proofread } = createSpellitOverlay(apply, redraw);
 
   let enabled = false;
+  let live = false;
   let editor;
   let before;
   let timer;
@@ -34,6 +13,7 @@
   let version = 0;
   let composing = false;
   let applying = false;
+  let pasteCheck;
   let currentUrl = location.href;
 
   // A Docs paragraph can contain many font runs and wrapped lines.
@@ -71,43 +51,6 @@
     return boxes;
   }
 
-  function close() {
-    popup.replaceChildren();
-  }
-
-  function element(tag, text, action) {
-    const node = document.createElement(tag);
-    node.textContent = text;
-    if (action) node.onclick = event => {
-      if (event.isTrusted) action();
-    };
-    return node;
-  }
-
-  function show(x, y, ...children) {
-    popup.replaceChildren(...children);
-    popup.style.left = Math.max(8, Math.min(x, innerWidth - popup.offsetWidth - 8)) + 'px';
-    popup.style.top = (y + popup.offsetHeight + 10 < innerHeight ? y + 6 : Math.max(8, y - popup.offsetHeight - 22)) + 'px';
-  }
-
-  function notice(message) {
-    show(innerWidth - 290, innerHeight, element('strong', 'Spellit'), element('p', message), element('button', 'Close', close));
-  }
-
-  function suggest(item, edit, line) {
-    const fix = element('div', edit.replacement);
-    fix.dir = 'auto';
-    fix.className = 'fix';
-    const box = line.getBoundingClientRect();
-    show(box.left, box.bottom, element('strong', 'Spellit · ' + edit.category), fix, element('p', edit.reason),
-      element('button', 'Accept', () => apply(item, edit)),
-      element('button', 'Dismiss', () => {
-        edit.dismissed = true;
-        close();
-        redraw();
-      }));
-  }
-
   function draw() {
     frame = null;
     marks.replaceChildren();
@@ -124,12 +67,7 @@
           const left = Math.max(viewport.left, Math.min(x, x2));
           const right = Math.min(viewport.right, Math.max(x, x2));
           if (right <= left) continue;
-          const line = element('button', '', () => suggest(item, edit, line));
-          line.className = 'line';
-          line.setAttribute('aria-label', edit.category + ' · ' + edit.original);
-          const colors = { Spelling: '#e32b51', Grammar: '#385fe0', Clarity: '#9240d1', Punctuation: '#ca7310' };
-          line.style.cssText = `left:${left}px;top:${bottom - 5}px;width:${right - left}px;--color:${colors[edit.category]}`;
-          marks.append(line);
+          underline(item, edit, left, right, bottom);
         }
       }
     }
@@ -149,6 +87,7 @@
   async function apply(item, edit) {
     close();
     if (applying || !enabled) return;
+    clearTimeout(pasteCheck);
     if (!item.group.isConnected) return notice('The document moved. Click the underline again.');
     const fresh = paragraph(item.group);
     const boxes = ranges(fresh.runs, edit);
@@ -175,8 +114,8 @@
     redraw();
     if (version !== token || !enabled) return;
     const outcome = accessSelection({ original: edit.original, replacement: edit.replacement });
-    function offerCopy() {
-      show(first.x, first.bottom, element('p', 'Docs couldn’t apply the fix safely. Select the original text and paste the correction.'),
+    function offerCopy(message) {
+      show(first.x, first.bottom, element('p', message),
         element('button', 'Copy fix', async () => {
           try {
             await navigator.clipboard.writeText(edit.replacement);
@@ -186,27 +125,43 @@
           }
         }), element('button', 'Close', close));
     }
-    if (outcome !== 'sent') return offerCopy();
+    if (outcome !== 'sent') return offerCopy('Spellit couldn’t verify the selection. Select the original text and paste the correction.');
     // Keep the remaining suggestions only for the exact expected result.
     const revised = item.text.slice(0, edit.start) + edit.replacement + item.text.slice(edit.end);
     const shift = edit.replacement.length - edit.original.length;
     const remaining = (results.get(item.text) || []).filter(other => other !== edit);
     remember(revised, remaining.map(other => other.start < edit.end ? other :
       { ...other, start: other.start + shift, end: other.end + shift }));
-    // A handled paste event alone doesn't prove the editor applied it.
-    setTimeout(() => {
-      if (version !== token || !enabled) return;
-      const groups = [...editor.querySelectorAll(selector)].map(paragraph);
-      if (!groups.some(group => group.text === revised) && groups.some(group => group.text === item.text)) offerCopy();
-      redraw();
-    }, 500);
+    // The canvas can lag behind a successful paste. Only offer a manual
+    // fix if the same paragraph AND the exact selection remain unchanged.
+    pasteCheck = setTimeout(() => {
+      if (version !== token || !enabled || !item.group.isConnected) return;
+      if (paragraph(item.group).text === item.text && accessSelection() === edit.original) {
+        offerCopy('The original text still appears selected. Check the paragraph before pasting the fix.');
+      }
+    }, 2000);
   }
 
   function paragraphs() {
     return [...editor.querySelectorAll(selector)].map(paragraph);
   }
 
-  async function check() {
+  function checkCurrent() {
+    const selected = accessSelection()?.trim().replaceAll('\u00a0', ' ');
+    const carets = editor.querySelectorAll('.kix-cursor-caret');
+    const caret = carets.length === 1 && carets[0].getBoundingClientRect();
+    const matches = paragraphs().filter(item => {
+      if (!item.text.trim()) return false;
+      if (selected) return !selected.includes('\n') && item.text.replaceAll('\u00a0', ' ').includes(selected);
+      if (!caret?.height) return false;
+      const y = caret.top + caret.height / 2;
+      return item.runs.some(({ box }) => box.top <= y && y <= box.bottom);
+    });
+    if (matches.length !== 1) return notice('Select one paragraph in Docs and press ⌘S again.');
+    checkParagraphs(matches, true);
+  }
+
+  function check() {
     const baseline = before;
     before = null;
     if (!enabled || !baseline || composing || currentUrl !== location.href) return;
@@ -218,11 +173,15 @@
       const box = group.getBoundingClientRect();
       return !caret?.height || (box.top <= caret.bottom + 24 && box.bottom >= caret.top - 24);
     });
+    checkParagraphs(nearCaret.slice(0, 3), false);
+  }
+
+  async function checkParagraphs(items, manual) {
     const token = version;
-    for (const { text } of nearCaret.slice(0, 3)) {
+    for (const { text } of items) {
       if (token !== version || !enabled) return;
-      if (text.length > 4000) return notice('This paragraph is too long for live checking. Use the side panel.');
-      const reply = await chrome.runtime.sendMessage({ type: 'proofread', text }).catch(() => null);
+      if (text.length > 4000) return notice('This paragraph is too long for inline checking. Use the side panel.');
+      const reply = await proofread(text, manual);
       if (token !== version || !enabled) return;
       if (!reply) return notice('Refresh this tab to reconnect Spellit.');
       if (reply.error) return notice(reply.error);
@@ -235,6 +194,7 @@
   function typing(event) {
     if (!enabled || !editor || !event.isTrusted) return;
     if (event.type === 'keydown') {
+      if (!composing && !applying && shortcut(event)) return checkCurrent();
       if (event.key === 'Escape') close();
       if (event.ctrlKey || event.metaKey || (event.key.length !== 1 &&
           !['Enter', 'Backspace', 'Delete'].includes(event.key))) return;
@@ -243,6 +203,7 @@
     if (event.type === 'compositionend') composing = false;
     version++;
     close();
+    if (!live) return;
     before ??= new Set(paragraphs().map(item => item.text));
     clearTimeout(timer);
     if (!composing) timer = setTimeout(check, 1200);
@@ -286,15 +247,15 @@
   document.addEventListener('load', event => {
     if (event.target.matches?.('.docs-texteventtarget-iframe')) attach();
   }, true);
-  document.addEventListener('pointerdown', event => { if (event.target !== host) close(); }, true);
-  for (const event of ['scroll', 'resize']) window.addEventListener(event, () => { close(); redraw(); }, true);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); }, true);
-  root.addEventListener('mousedown', event => event.preventDefault());
   chrome.runtime.onMessage.addListener(message => {
     if (message.type !== 'live') return;
     reset();
     enabled = message.enabled;
+    live = message.live;
   });
   setup();
-  chrome.runtime.sendMessage({ type: 'status' }).then(reply => { enabled = reply.enabled; });
+  chrome.runtime.sendMessage({ type: 'status' }).then(reply => {
+    enabled = reply.enabled;
+    live = reply.live;
+  });
 })();

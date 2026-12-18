@@ -1,6 +1,7 @@
 import { checkWriting, LIMIT, revisedText } from './checker.js';
 import { readSelection, replaceSelection } from './docs.js';
 import { credential } from './keychain.js';
+import { formatCost } from './usage.js';
 
 await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
@@ -22,7 +23,7 @@ function feedback(message = '', error = false) {
 function updateDraft() {
   const count = draft.value.match(/\S+/gu)?.length || 0;
   $('#words').textContent = count.toLocaleString() + (count === 1 ? ' word' : ' words');
-  $('#origin').textContent = source ? 'Google Docs' : '';
+  $('#origin').textContent = source?.app ?? '';
   $('#clear').hidden = !draft.value || !!request;
   $('#import').disabled = !!request;
   draft.readOnly = !!request;
@@ -39,9 +40,9 @@ function updateDraft() {
 
 function updateLive(live) {
   $('#live').checked = live;
-  $('#liveInfo').textContent = !live ? 'Only manual checks will run.' : connected
-    ? 'Edited paragraphs go to OpenAI after a pause. Click an underline in Docs to review a fix.'
-    : 'Connect OpenAI to check edited paragraphs automatically after a pause.';
+  $('#liveInfo').textContent = !connected ? 'Connect OpenAI to check your writing.' : live
+    ? 'Edited paragraphs go to OpenAI after a pause. Press ⌘S to check the current paragraph now.'
+    : 'Automatic checks are off. Press ⌘S in Docs or Gmail to check a paragraph.';
 }
 $('#live').onchange = () => chrome.storage.local.set({ live: $('#live').checked });
 
@@ -86,11 +87,20 @@ $('#connect').onsubmit = event => {
   updateKey('save');
 };
 $('#forget').onclick = () => updateKey('forget');
+function showUsage({ input = 0, output = 0, nanoUSD = 0 } = {}) {
+  $('#sent').textContent = input.toLocaleString('en-US');
+  $('#received').textContent = output.toLocaleString('en-US');
+  $('#cost').textContent = formatCost(nanoUSD);
+}
+
 chrome.storage.local.onChanged.addListener(changes => {
+  if (changes.usage) showUsage(changes.usage.newValue);
   if (changes.account) setConnected(!!changes.account.newValue);
   if (changes.live) updateLive(changes.live.newValue);
 });
-updateLive((await chrome.storage.local.get('live')).live ?? true);
+const stored = await chrome.storage.local.get(['live', 'usage']);
+showUsage(stored.usage);
+updateLive(stored.live ?? true);
 await updateKey('status');
 
 draft.oninput = () => {
@@ -241,10 +251,12 @@ $('#replace').onclick = async () => {
   $('#review').inert = true;
   $('#replace').disabled = true;
   try {
+    const app = source.app;
     await replaceSelection(source, revisedText(draft.value, review.edits));
     source = null;
     render();
-    feedback('Edit sent to Docs. Check the document. If unchanged, copy and paste the revision.');
+    feedback(app === 'Gmail' ? 'Edit sent to Gmail. Check your draft.' :
+      'Edit sent to Docs. Check the document. If unchanged, copy and paste the revision.');
   } catch (error) {
     $('#replace').disabled = false;
     feedback(error.message, true);

@@ -41,19 +41,27 @@ const fixture = `<!doctype html>
   }
   frame.addEventListener('keydown', event => {
     event.preventDefault();
+    if (event.metaKey && event.key === 's') {
+      window.saved = true;
+      return;
+    }
     if (event.key.length === 1) value += event.key;
     if (event.key === 'Backspace') value = value.slice(0, -1);
     render();
   });
   frame.addEventListener('copy', event => {
-    event.clipboardData.setData('text/plain', window.mismatch ? 'stale' : value.slice(start, end));
+    event.clipboardData.setData('text/plain', window.selectionText ?? (window.mismatch ? 'stale' : value.slice(start, end)));
     event.preventDefault();
   });
   frame.addEventListener('paste', event => {
-    value = value.slice(0, start) + event.clipboardData.getData('text/plain') + value.slice(end);
     window.pastes = (window.pastes || 0) + 1;
-    render();
-    event.preventDefault();
+    if (window.pasteMode !== 'uncanceled') event.preventDefault();
+    if (window.pasteMode === 'ignored') return;
+    value = value.slice(0, start) + event.clipboardData.getData('text/plain') + value.slice(end);
+    if (window.pasteMode === 'slow') {
+      window.selectionText = '';
+      setTimeout(render, 2500);
+    } else render();
   });
   frame.body.focus();
 </script>`;
@@ -77,7 +85,8 @@ async function run() {
           { original: 'go', replacement: 'goes', category: 'Grammar', reason: 'Use the singular verb.' },
           { original: 'hom', replacement: 'home', category: 'Spelling', reason: 'Check the spelling.' }
         ].filter(e => input.split(' ').includes(e.original));
-        return { status: 200, data: {status: 'completed', output: [
+        const usage = { input_tokens: 400, output_tokens: 100 };
+        return { status: 200, data: {status: 'completed', usage, output: [
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
         ]} };
       };
@@ -120,6 +129,14 @@ async function run() {
     await lines.first().click();
     await card.getByText('Dismiss').click();
     await lines.first().waitFor({ state: 'detached' });
+    const panel = await b.newPage();
+    await panel.addInitScript(() => {
+      chrome.runtime.sendNativeMessage = async () => ({ connected: true });
+    });
+    await panel.goto(new URL('panel.html', sw.url()).href);
+    await panel.getByText('Check writing', { exact: true }).waitFor();
+    assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['400', '100', '$0.00009']);
+    await doc.bringToFront();
     await sw.evaluate(() => { self.delay = true; });
     await focus();
     await doc.keyboard.type(' go');
@@ -138,8 +155,53 @@ async function run() {
     await doc.waitForTimeout(150);
     await doc.keyboard.type(' now');
     await lines.first().waitFor();
+    assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['1,200', '300', '$0.00027']);
+
+    await sw.evaluate(() => chrome.storage.local.set({ live: false }));
+    await lines.first().waitFor({ state: 'detached' });
+    await doc.evaluate(() => { window.selectionText = 'untouched'; });
+    await doc.keyboard.press('Meta+s');
+    await card.getByText('No suggestions for this paragraph.').waitFor();
+    assert.equal((await inputs()).at(-1), 'Private untouched text');
+    await doc.evaluate(() => { window.selectionText = 'untouched text\nShe'; });
+    await doc.keyboard.press('Meta+s');
+    await card.getByText(/Select one paragraph/).waitFor();
+    assert.equal((await inputs()).length, 4);
+    await doc.evaluate(() => { window.selectionText = ''; });
+    await doc.keyboard.press('Meta+s');
+    await lines.first().waitFor();
+    assert.equal((await inputs()).at(-1), 'She goes hom goes go now');
+    assert.equal(await doc.evaluate(() => window.saved), undefined);
     await sw.evaluate(() => chrome.storage.local.remove('account'));
     await lines.first().waitFor({ state: 'detached' });
+    await doc.keyboard.press('Meta+s');
+    assert.equal(await doc.evaluate(() => window.saved), true);
+    assert.equal((await inputs()).length, 5);
+
+    // Cancellation and canvas updates are independent of whether Docs edited the text.
+    await sw.evaluate(() => chrome.storage.local.set({ account: 'test-account', live: true }));
+    const warnings = [];
+    for (const mode of ['uncanceled', 'slow', 'ignored']) {
+      await doc.reload();
+      await doc.waitForSelector('#spellit-inline', { state: 'attached' });
+      await doc.evaluate(mode => { window.pasteMode = mode; }, mode);
+      await focus();
+      await doc.keyboard.type('go hom', { delay: 50 });
+      await lines.first().waitFor();
+      await lines.first().click();
+      await card.getByText('Accept').click();
+      await doc.waitForFunction(() => window.pastes === 1);
+      if (mode === 'ignored') {
+        await card.getByText('Copy fix').waitFor();
+        assert.equal(await doc.getAttribute('#line', 'aria-label'), 'go hom');
+      } else {
+        await doc.waitForTimeout(2100);
+        if (await card.getByText('Copy fix').isVisible()) warnings.push(mode);
+        await doc.waitForFunction(() => document.getElementById('line').getAttribute('aria-label') === 'goes hom');
+      }
+      assert.equal(await doc.evaluate(() => window.pastes), 1);
+    }
+    assert.deepEqual(warnings, [], 'Successful fixes must not show the copy fallback');
     console.log('Live checking, positioning, dismissal, verified paste, stale responses and pause/resume passed.');
   } finally { await b.close(); }
 }

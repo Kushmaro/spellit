@@ -1,4 +1,5 @@
 import { native } from './keychain.js';
+import { recordUsage } from './usage.js';
 
 export const MODEL = 'gpt-6-luna';
 export const LIMIT = 40000;
@@ -81,6 +82,10 @@ async function requestEdits(input, account, signal) {
       max_output_tokens: 6000, instructions, input,
       text: { format: { type: 'json_schema', name: 'proofreading', strict: true, schema } }
     }
+  }).then(async reply => {
+    // A canceled or incomplete review can still incur API usage.
+    await recordUsage(reply.data?.usage).catch(() => console.warn('Spellit could not save token usage.'));
+    return reply;
   });
   const cancelled = new Promise((_, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
