@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Spellit",
+  "description": "Review spelling, grammar, punctuation and sentence clarity in Google Docs or pasted text using your OpenAI API key.",
+  "version": "1.2.0",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": { "default_title": "Open Spellit" },
+  "permissions": ["sidePanel", "storage", "nativeMessaging"],
+  "host_permissions": ["https://docs.google.com/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://docs.google.com/document/*"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "js": ["annotate.js"]
+    },
+    {
+      "matches": ["https://docs.google.com/document/*"],
+      "run_at": "document_end",
+      "js": ["selection.js", "inline.js"]
+    }
+  ],
+  "side_panel": { "default_path": "panel.html" },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'"
+  }
+}

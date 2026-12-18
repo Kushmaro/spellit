@@ -1,0 +1,59 @@
+# Spellit
+
+Spellit checks spelling, grammar, punctuation and sentence clarity as you type in Google Docs. Click a colored underline to read the explanation, then **Accept** or **Dismiss**. The Chrome side panel also checks selected or pasted text. Both modes use your OpenAI API key with [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna).
+
+## Install or update
+
+Spellit requires macOS, desktop Google Chrome 116 or newer, and the Xcode Command Line Tools with Swift 5.7 or newer. Run `xcode-select --install` if you need the tools.
+
+1. Extract the ZIP or use your checkout. Choose a permanent location. When upgrading, keep the same `extension` folder path so Chrome retains the existing extension ID and can migrate your key.
+2. Run `./macos/install.command` in Terminal from the project root. This builds and locally signs a Swift helper and registers it with Chrome for the current macOS user. The installer authorizes only the unpacked extension ID derived from this checkout. Repeat this step if you move the folder or update the helper.
+3. Open `chrome://extensions` in Chrome. Click **Reload** on the existing Spellit installation. For a first installation, turn on **Developer mode**, choose **Load unpacked** and select the `extension` folder. Allow Chrome to communicate with native applications for the Keychain integration.
+4. Open Spellit. If an earlier version saved your key, open **Settings** and look for **Saved in macOS Keychain**. Otherwise choose **Connect OpenAI** and enter a [dedicated API key](https://platform.openai.com/api-keys) with credit, Responses API write permission and access to `gpt-6-luna`. Saving the key makes no API call.
+5. Refresh any open Google Docs tabs to load the updated extension.
+
+## Check as you type
+
+Live checking defaults to on once you connect a key. The panel can stay closed. Try typing “She go to schol every day.” in an editable Doc. Pause for 1.2 seconds plus the API response time. Click the colored line beneath a suggestion, then choose **Accept** to replace the marked words. Use the Docs Undo command to reverse an edit.
+
+- **Pause** by switching off **Check as I type in Google Docs** in the side panel. This clears the underlines across Docs tabs. Previously submitted requests may still be billed.
+- **Scope** is up to three changed paragraphs near the cursor per typing pause, up to 4,000 UTF-16 units each. A request can include surrounding text in the same paragraph. Opening a document or scrolling alone does not trigger a check. Use the side panel for existing writing, large pastes or longer paragraphs.
+- **Compatibility** depends on the text annotations and editor events provided by the desktop Docs canvas. Complex layouts, mixed text directions, line wrapping and changes to Docs can interfere with positioning. Spellit checks the selected words before pasting. If a replacement cannot be verified or Docs ignores it, use **Copy fix** or manual copy and paste.
+- **Formatting** can change in a replaced span because Spellit inserts plain text. Review edits involving links or mixed formatting.
+
+## Check a passage manually
+
+Select a passage in Google Docs, click **Use selection**, review the imported text and click **Check writing**. You can also paste text from another app. Spellit splits long input into requests of up to 4,000 UTF-16 units with a 40,000-unit limit per manual check.
+
+Click a highlighted phrase to find its suggestion. **Accept** or **Dismiss** individual changes, **Accept all**, or **Undo** the last review action. **Edit text** returns to the editor with accepted changes. **Copy** puts the preview on the clipboard.
+
+For imported text, **Replace selection** sends the preview to the original Doc. Keep the original passage selected. Spellit checks the tab, URL, loaded page and selection text. It cannot distinguish two identical selections within the same document. Verify changes in Docs.
+
+## Privacy and cost
+
+Each API call incurs usage on your OpenAI project. Spellit sends text directly to OpenAI with `store: false`. [OpenAI's API data policies](https://developers.openai.com/api/docs/guides/your-data) apply. Only check text you are authorized to share. Spellit has no analytics or third-party server.
+
+### macOS Keychain
+
+The helper saves a local, non-syncing generic password named **Spellit OpenAI API key** in the login Keychain. Each Chrome profile gets a random account ID. Chrome retains that ID and the live-checking preference. The panel sends a newly entered key to the helper through [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). For checks, the helper reads the key and sends the request directly to the OpenAI Responses endpoint. It never returns the saved key to Chrome. Use a restricted key and monitor spending.
+
+On upgrade from version 1.1.1, Spellit copies the old key into Keychain, verifies it by reading it back inside the helper, then removes the Chrome storage entry. If the helper is unavailable, the old entry remains in Chrome. Checks stay disconnected until you install the helper and reopen the panel. Spellit never falls back to saving new keys in browser storage. Removing the old entry cannot erase historical backups or guarantee physical erasure of old database records. Rotate the key if you need to invalidate prior copies.
+
+**Settings → Forget key** deletes the Keychain entry and disconnects this profile. Do this before uninstalling. Removing the extension alone leaves the Keychain item and helper installed. If you already uninstalled, you can delete the item in Keychain Access. The installer places the helper at `~/Library/Application Support/Spellit/spellit-keychain` and the Chrome registration at `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.kushmaro.spellit.json`. Remove those two files to uninstall the helper after forgetting the key.
+
+The panel draft lives in memory. Each Docs tab keeps up to 40 recent paragraph results in memory to avoid rechecking unchanged text.
+
+## Development
+
+Install the helper as above, then run these tests with Node.js 22.12 or newer.
+
+```sh
+node --test tests/checker.test.mjs
+node tests/keychain.cjs
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node tests/chrome.cjs
+node tests/live.cjs
+```
+
+The browser tests load the extension in a temporary Chromium profile with simulated Docs and OpenAI responses. The native and migration tests use disposable entries in your login Keychain. They need no real key. Before relying on automatic edits, test in a disposable editable document with your own key.
