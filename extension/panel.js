@@ -23,7 +23,7 @@ function feedback(message = '', error = false) {
 function updateDraft() {
   const count = draft.value.match(/\S+/gu)?.length || 0;
   $('#words').textContent = count.toLocaleString() + (count === 1 ? ' word' : ' words');
-  $('#origin').textContent = source ? 'Google Docs' : '';
+  $('#origin').textContent = source?.app ?? '';
   $('#clear').hidden = !draft.value || !!request;
   $('#import').disabled = !!request;
   draft.readOnly = !!request;
@@ -41,7 +41,7 @@ function updateDraft() {
 function updateLive(live) {
   $('#live').checked = live;
   $('#liveInfo').textContent = !live ? 'Only manual checks will run.' : connected
-    ? 'Edited paragraphs go to OpenAI after a pause. Click an underline in Docs to review a fix.'
+    ? 'Edited paragraphs go to OpenAI after a pause. Click an underline to review a fix.'
     : 'Connect OpenAI to check edited paragraphs automatically after a pause.';
 }
 $('#live').onchange = () => chrome.storage.local.set({ live: $('#live').checked });
@@ -251,10 +251,12 @@ $('#replace').onclick = async () => {
   $('#review').inert = true;
   $('#replace').disabled = true;
   try {
+    const app = source.app;
     await replaceSelection(source, revisedText(draft.value, review.edits));
     source = null;
     render();
-    feedback('Edit sent to Docs. Check the document. If unchanged, copy and paste the revision.');
+    feedback(app === 'Gmail' ? 'Edit sent to Gmail. Check your draft.' :
+      'Edit sent to Docs. Check the document. If unchanged, copy and paste the revision.');
   } catch (error) {
     $('#replace').disabled = false;
     feedback(error.message, true);
