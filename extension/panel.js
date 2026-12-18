@@ -40,9 +40,9 @@ function updateDraft() {
 
 function updateLive(live) {
   $('#live').checked = live;
-  $('#liveInfo').textContent = !live ? 'Only manual checks will run.' : connected
-    ? 'Edited paragraphs go to OpenAI after a pause. Click an underline to review a fix.'
-    : 'Connect OpenAI to check edited paragraphs automatically after a pause.';
+  $('#liveInfo').textContent = !connected ? 'Connect OpenAI to check your writing.' : live
+    ? 'Edited paragraphs go to OpenAI after a pause. Press ⌘S to check the current paragraph now.'
+    : 'Automatic checks are off. Press ⌘S in Docs or Gmail to check a paragraph.';
 }
 $('#live').onchange = () => chrome.storage.local.set({ live: $('#live').checked });
 

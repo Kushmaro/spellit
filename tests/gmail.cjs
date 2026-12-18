@@ -60,6 +60,13 @@ async function run() {
       getSelection().addRange(range);
     }, id);
     await page.fill('#subject', 'Private subject');
+    await page.evaluate(() => document.getElementById('subject').addEventListener('keydown', event => {
+      if (event.key !== 's') return;
+      window.subjectShortcut = !event.defaultPrevented;
+      event.preventDefault();
+    }));
+    await page.keyboard.press('Meta+s');
+    assert.equal(await page.evaluate(() => window.subjectShortcut), true);
     await page.fill('#chat', 'Private chat');
     await select('#compose blockquote');
     await page.keyboard.type('Private quote');
@@ -127,19 +134,45 @@ async function run() {
     await page.keyboard.type('New hom');
     await page.waitForTimeout(1400);
     assert.equal((await inputs()).length, 2);
+    await page.keyboard.press('Meta+s');
+    await marks.first().waitFor();
+    assert.equal((await inputs()).at(-1), 'New hom');
+    await select('#compose .gmail_signature');
+    await page.keyboard.press('Meta+s');
+    await popup.getByText(/Select one paragraph/).waitFor();
+    await select('#reply blockquote');
+    await page.keyboard.press('Meta+s');
+    await popup.getByText(/Select one paragraph/).waitFor();
+    assert.equal((await inputs()).length, 3);
+    await select('#line');
+    await page.evaluate(() => getSelection().setBaseAndExtent(
+      document.getElementById('intro').firstChild, 0, document.getElementById('line').firstChild, 2));
+    await page.keyboard.press('Meta+s');
+    await popup.getByText(/Select one paragraph/).waitFor();
+    assert.equal((await inputs()).length, 3);
+    await page.evaluate(() => getSelection().setBaseAndExtent(
+      document.getElementById('line').firstChild, 3, document.getElementById('line').firstChild, 5));
+    await page.keyboard.press('Meta+s');
+    await marks.nth(1).waitFor();
+    assert.equal((await inputs()).at(-1), 'We go hom');
+    assert.equal(await page.evaluate(() => getSelection().toString()), 'go');
+    await select('#response');
+    await page.keyboard.press('ArrowRight');
     await sw.evaluate(() => chrome.storage.local.set({ live: true }));
     await page.waitForTimeout(150);
     await sw.evaluate(() => { self.delay = true; });
     await page.keyboard.type(' go');
+    await page.keyboard.press('Meta+s');
+    await popup.getByText('Checking paragraph…').waitFor();
     await page.waitForTimeout(1500);
-    assert.equal((await inputs()).length, 3);
+    assert.equal((await inputs()).length, 5);
     await page.keyboard.type('es');
     await sw.evaluate(() => { self.delay = false; self.resume(); });
     await page.waitForTimeout(300);
     assert.equal(await marks.count(), 0);
     await page.evaluate(() => document.getElementById('reply').remove());
     await page.waitForTimeout(1300);
-    assert.equal((await inputs()).length, 3);
+    assert.equal((await inputs()).length, 5);
     assert.deepEqual(errors, []);
     console.log('Gmail live checks, exclusions, formatting, undo, usage, draft isolation and stale results passed.');
   } finally { await b.close(); }

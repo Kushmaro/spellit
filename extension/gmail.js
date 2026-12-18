@@ -7,10 +7,11 @@
     '.gmail_signature', '[data-smartmail="gmail_signature"]', '.ajR', '.ajT',
     '[contenteditable="false"]', '[aria-hidden="true"]', '[hidden]', 'script', 'style'
   ].join(',');
-  const { marks, close, notice, underline } = createSpellitOverlay(apply, redraw);
+  const { marks, close, notice, underline, shortcut, proofread } = createSpellitOverlay(apply, redraw);
   let drafts = new WeakMap();
   let active;
   let enabled = false;
+  let live = false;
   let applying = false;
   let frame;
 
@@ -136,15 +137,20 @@
     redraw();
   }
 
-  async function check(editor, draft, token) {
+  function check(editor, draft) {
     const pending = draft.pending;
     draft.pending = null;
     if (!enabled || drafts.get(editor) !== draft || !editor.isConnected || !editor.getClientRects().length) return;
     const changed = paragraphs(editor).filter(({ text }) => pending.has(text) && !draft.results.has(text));
-    for (const { text, index } of changed.slice(0, 3)) {
+    checkParagraphs(editor, draft, changed.slice(0, 3), false);
+  }
+
+  async function checkParagraphs(editor, draft, items, manual) {
+    const token = draft.version;
+    for (const { text, index } of items) {
       if (draft.version !== token || !editor.isConnected || paragraphs(editor)[index]?.text !== text) return;
-      if (text.length > 4000) return notice('This paragraph is too long for live checking. Use the side panel.');
-      const reply = await chrome.runtime.sendMessage({ type: 'proofread', text }).catch(() => null);
+      if (text.length > 4000) return notice('This paragraph is too long for inline checking. Use the side panel.');
+      const reply = await proofread(text, manual);
       if (draft.version !== token || drafts.get(editor) !== draft || !editor.isConnected || !enabled) return;
       if (!reply || reply.error) return notice(reply?.error || 'Refresh Gmail to reconnect Spellit.');
       if (!reply.edits) return;
@@ -160,12 +166,36 @@
     if (event.target === active) activate(null);
   }, true);
 
+  function draftSelection() {
+    const selection = getSelection();
+    const range = selection.rangeCount && selection.getRangeAt(0);
+    const start = range && range.startContainer;
+    const editor = start && (start.parentElement?.closest(bodySelector) || start.closest?.(bodySelector));
+    if (!editor || !editor.contains(range.endContainer) ||
+        [...editor.querySelectorAll(excluded)].some(node => range.intersectsNode(node))) return {};
+    return { editor, range };
+  }
+
+  window.addEventListener('keydown', event => {
+    if (!enabled || applying || !event.target.matches?.(bodySelector) || !shortcut(event)) return;
+    const { editor, range } = draftSelection();
+    const items = editor === event.target ? paragraphs(editor).filter(item =>
+      item.text.trim() && item.runs.some(run => range.intersectsNode(run.node))) : [];
+    if (items.length !== 1) return notice('Select one paragraph in your draft and press ⌘S again.');
+    activate(editor);
+    checkParagraphs(editor, draftFor(editor), items, true);
+  }, true);
+
   function typing(event) {
     const editor = event.target;
     if (!enabled || applying || !event.isTrusted || !editor.matches(bodySelector)) return;
     activate(editor);
     const draft = draftFor(editor);
     close();
+    if (!live) {
+      draft.version++;
+      return;
+    }
     if (event.type === 'beforeinput') {
       draft.before = new Set(paragraphs(editor).map(item => item.text));
       return;
@@ -178,32 +208,29 @@
       draft.before = null;
     }
     clearTimeout(draft.timer);
-    const token = ++draft.version;
+    draft.version++;
     if (!event.isComposing && draft.pending?.size) {
-      draft.timer = setTimeout(() => check(editor, draft, token), 1200);
+      draft.timer = setTimeout(() => check(editor, draft), 1200);
     }
   }
   for (const type of ['beforeinput', 'input', 'compositionend']) document.addEventListener(type, typing, true);
 
-  function setEnabled(value) {
-    enabled = value;
+  function setEnabled(settings) {
+    enabled = settings.enabled;
+    live = settings.live;
     drafts = new WeakMap();
     activate(null);
   }
-  chrome.runtime.sendMessage({ type: 'status' }).then(reply => setEnabled(reply.enabled));
+  chrome.runtime.sendMessage({ type: 'status' }).then(setEnabled);
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (message.type === 'live') return setEnabled(message.enabled);
+    if (message.type === 'live') return setEnabled(message);
     if (message.type !== 'selection') return;
-    const selection = getSelection();
-    const range = selection.rangeCount && !selection.isCollapsed && selection.getRangeAt(0);
-    const start = range && range.startContainer;
-    const editor = start && (start.parentElement?.closest(bodySelector) || start.closest?.(bodySelector));
-    if (!editor || !editor.contains(range.endContainer) ||
-        [...editor.querySelectorAll(excluded)].some(node => range.intersectsNode(node))) {
+    const { editor, range } = draftSelection();
+    if (!editor || range.collapsed) {
       return reply({ result: message.change ? 'changed' : null });
     }
     const pageId = draftFor(editor).id;
-    const text = selection.toString();
+    const text = getSelection().toString();
     if (!message.change) return reply({ pageId, result: text });
     if (pageId !== message.pageId || text !== message.change.original) return reply({ result: 'changed' });
     const ok = replace(editor, range.cloneRange(), message.change.replacement);

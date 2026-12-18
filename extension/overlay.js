@@ -46,6 +46,31 @@ function createSpellitOverlay(apply, redraw) {
     show(innerWidth - 290, innerHeight, element('strong', 'Spellit'), element('p', message), element('button', 'Close', close));
   }
 
+  function shortcut(event) {
+    if (!event.isTrusted || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
+        event.isComposing || event.key.toLowerCase() !== 's') return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return !event.repeat;
+  }
+
+  // A shortcut and a scheduled live check can overlap. Share the API call.
+  const pending = new Map();
+  async function proofread(text, manual) {
+    if (manual) notice('Checking paragraph…');
+    const progress = popup.firstChild;
+    if (!pending.has(text)) {
+      pending.set(text, chrome.runtime.sendMessage({ type: 'proofread', text, manual })
+        .catch(() => null).finally(() => pending.delete(text)));
+    }
+    const reply = await pending.get(text);
+    if (manual && progress === popup.firstChild) {
+      close();
+      if (reply?.edits?.length === 0) notice('No suggestions for this paragraph.');
+    }
+    return reply;
+  }
+
   function suggest(item, edit, line) {
     const fix = element('div', edit.replacement);
     fix.dir = 'auto';
@@ -73,5 +98,5 @@ function createSpellitOverlay(apply, redraw) {
   for (const event of ['scroll', 'resize']) window.addEventListener(event, () => { close(); redraw(); }, true);
   document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); }, true);
   root.addEventListener('mousedown', event => event.preventDefault());
-  return { marks, close, show, notice, element, underline };
+  return { marks, close, show, notice, element, underline, shortcut, proofread };
 }

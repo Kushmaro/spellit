@@ -22,6 +22,12 @@ Live checking defaults to on once you connect a key. The panel can stay closed. 
 - **Compatibility** depends on the text annotations and editor events provided by the desktop Docs canvas. Complex layouts, mixed text directions, line wrapping and changes to Docs can interfere with positioning. Spellit checks the selected words before pasting. If a replacement cannot be verified or Docs ignores it, use **Copy fix** or manual copy and paste.
 - **Formatting** can change in a replaced span because Spellit inserts plain text. Review edits involving links or mixed formatting.
 
+## Check one paragraph with ⌘S
+
+Select text within one paragraph or place your cursor in it, then press **⌘S**. Spellit sends the entire paragraph to OpenAI immediately and shows suggestions inline, even when automatic checking is off. If Spellit cannot identify a single paragraph, select the full paragraph and try again. For multiple paragraphs or more than 4,000 UTF-16 units, use the side panel.
+
+With a key connected, ⌘S replaces Save only in the Google Docs editor and Gmail message body. It leaves the selection intact. Each new check counts toward the usage shown in the panel.
+
 ## Check a passage manually
 
 Select a passage in Google Docs or the body of a Gmail draft, click **Use selection**, review the imported text and click **Check writing**. You can also paste text from another app. Spellit splits long input into requests of up to 4,000 UTF-16 units with a 40,000-unit limit per manual check.

@@ -41,12 +41,16 @@ const fixture = `<!doctype html>
   }
   frame.addEventListener('keydown', event => {
     event.preventDefault();
+    if (event.metaKey && event.key === 's') {
+      window.saved = true;
+      return;
+    }
     if (event.key.length === 1) value += event.key;
     if (event.key === 'Backspace') value = value.slice(0, -1);
     render();
   });
   frame.addEventListener('copy', event => {
-    event.clipboardData.setData('text/plain', window.mismatch ? 'stale' : value.slice(start, end));
+    event.clipboardData.setData('text/plain', window.selectionText ?? (window.mismatch ? 'stale' : value.slice(start, end)));
     event.preventDefault();
   });
   frame.addEventListener('paste', event => {
@@ -148,8 +152,27 @@ async function run() {
     await doc.keyboard.type(' now');
     await lines.first().waitFor();
     assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['1,200', '300', '$0.00027']);
+
+    await sw.evaluate(() => chrome.storage.local.set({ live: false }));
+    await lines.first().waitFor({ state: 'detached' });
+    await doc.evaluate(() => { window.selectionText = 'untouched'; });
+    await doc.keyboard.press('Meta+s');
+    await card.getByText('No suggestions for this paragraph.').waitFor();
+    assert.equal((await inputs()).at(-1), 'Private untouched text');
+    await doc.evaluate(() => { window.selectionText = 'untouched text\nShe'; });
+    await doc.keyboard.press('Meta+s');
+    await card.getByText(/Select one paragraph/).waitFor();
+    assert.equal((await inputs()).length, 4);
+    await doc.evaluate(() => { window.selectionText = ''; });
+    await doc.keyboard.press('Meta+s');
+    await lines.first().waitFor();
+    assert.equal((await inputs()).at(-1), 'She goes hom goes go now');
+    assert.equal(await doc.evaluate(() => window.saved), undefined);
     await sw.evaluate(() => chrome.storage.local.remove('account'));
     await lines.first().waitFor({ state: 'detached' });
+    await doc.keyboard.press('Meta+s');
+    assert.equal(await doc.evaluate(() => window.saved), true);
+    assert.equal((await inputs()).length, 5);
     console.log('Live checking, positioning, dismissal, verified paste, stale responses and pause/resume passed.');
   } finally { await b.close(); }
 }

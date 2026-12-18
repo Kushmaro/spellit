@@ -45,7 +45,7 @@ async function run() {
     assert(await setup.evaluate(async () => !JSON.stringify(await chrome.storage.local.get()).includes('sk-test')));
     assert(await setup.evaluate(async () => !(await chrome.storage.sync.get('apiKey')).apiKey));
     await setup.uncheck('#live');
-    await setup.getByText('Only manual checks will run.').waitFor();
+    await setup.getByText(/Automatic checks are off.*⌘S/).waitFor();
     await browser.close();
     browser = await launch();
     browser.setDefaultTimeout(5000);

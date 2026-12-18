@@ -2,9 +2,10 @@
   const selector = '.kix-canvas-tile-text g[role="paragraph"]';
   const measure = document.createElement('canvas').getContext('2d');
   const results = new Map();
-  const { marks, close, show, notice, element, underline } = createSpellitOverlay(apply, redraw);
+  const { marks, close, show, notice, element, underline, shortcut, proofread } = createSpellitOverlay(apply, redraw);
 
   let enabled = false;
+  let live = false;
   let editor;
   let before;
   let timer;
@@ -142,7 +143,22 @@
     return [...editor.querySelectorAll(selector)].map(paragraph);
   }
 
-  async function check() {
+  function checkCurrent() {
+    const selected = accessSelection()?.trim().replaceAll('\u00a0', ' ');
+    const carets = editor.querySelectorAll('.kix-cursor-caret');
+    const caret = carets.length === 1 && carets[0].getBoundingClientRect();
+    const matches = paragraphs().filter(item => {
+      if (!item.text.trim()) return false;
+      if (selected) return !selected.includes('\n') && item.text.replaceAll('\u00a0', ' ').includes(selected);
+      if (!caret?.height) return false;
+      const y = caret.top + caret.height / 2;
+      return item.runs.some(({ box }) => box.top <= y && y <= box.bottom);
+    });
+    if (matches.length !== 1) return notice('Select one paragraph in Docs and press ⌘S again.');
+    checkParagraphs(matches, true);
+  }
+
+  function check() {
     const baseline = before;
     before = null;
     if (!enabled || !baseline || composing || currentUrl !== location.href) return;
@@ -154,11 +170,15 @@
       const box = group.getBoundingClientRect();
       return !caret?.height || (box.top <= caret.bottom + 24 && box.bottom >= caret.top - 24);
     });
+    checkParagraphs(nearCaret.slice(0, 3), false);
+  }
+
+  async function checkParagraphs(items, manual) {
     const token = version;
-    for (const { text } of nearCaret.slice(0, 3)) {
+    for (const { text } of items) {
       if (token !== version || !enabled) return;
-      if (text.length > 4000) return notice('This paragraph is too long for live checking. Use the side panel.');
-      const reply = await chrome.runtime.sendMessage({ type: 'proofread', text }).catch(() => null);
+      if (text.length > 4000) return notice('This paragraph is too long for inline checking. Use the side panel.');
+      const reply = await proofread(text, manual);
       if (token !== version || !enabled) return;
       if (!reply) return notice('Refresh this tab to reconnect Spellit.');
       if (reply.error) return notice(reply.error);
@@ -171,6 +191,7 @@
   function typing(event) {
     if (!enabled || !editor || !event.isTrusted) return;
     if (event.type === 'keydown') {
+      if (!composing && !applying && shortcut(event)) return checkCurrent();
       if (event.key === 'Escape') close();
       if (event.ctrlKey || event.metaKey || (event.key.length !== 1 &&
           !['Enter', 'Backspace', 'Delete'].includes(event.key))) return;
@@ -179,6 +200,7 @@
     if (event.type === 'compositionend') composing = false;
     version++;
     close();
+    if (!live) return;
     before ??= new Set(paragraphs().map(item => item.text));
     clearTimeout(timer);
     if (!composing) timer = setTimeout(check, 1200);
@@ -226,7 +248,11 @@
     if (message.type !== 'live') return;
     reset();
     enabled = message.enabled;
+    live = message.live;
   });
   setup();
-  chrome.runtime.sendMessage({ type: 'status' }).then(reply => { enabled = reply.enabled; });
+  chrome.runtime.sendMessage({ type: 'status' }).then(reply => {
+    enabled = reply.enabled;
+    live = reply.live;
+  });
 })();
