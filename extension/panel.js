@@ -1,6 +1,7 @@
 import { checkWriting, LIMIT, revisedText } from './checker.js';
 import { readSelection, replaceSelection } from './docs.js';
 import { credential } from './keychain.js';
+import { formatCost } from './usage.js';
 
 await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
@@ -86,11 +87,20 @@ $('#connect').onsubmit = event => {
   updateKey('save');
 };
 $('#forget').onclick = () => updateKey('forget');
+function showUsage({ input = 0, output = 0, nanoUSD = 0 } = {}) {
+  $('#sent').textContent = input.toLocaleString('en-US');
+  $('#received').textContent = output.toLocaleString('en-US');
+  $('#cost').textContent = formatCost(nanoUSD);
+}
+
 chrome.storage.local.onChanged.addListener(changes => {
+  if (changes.usage) showUsage(changes.usage.newValue);
   if (changes.account) setConnected(!!changes.account.newValue);
   if (changes.live) updateLive(changes.live.newValue);
 });
-updateLive((await chrome.storage.local.get('live')).live ?? true);
+const stored = await chrome.storage.local.get(['live', 'usage']);
+showUsage(stored.usage);
+updateLive(stored.live ?? true);
 await updateKey('status');
 
 draft.oninput = () => {

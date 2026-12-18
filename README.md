@@ -33,9 +33,15 @@ For imported text, **Replace selection** sends the preview to the original Doc. 
 
 Each API call incurs usage on your OpenAI project. Spellit sends text directly to OpenAI with `store: false`. [OpenAI's API data policies](https://developers.openai.com/api/docs/guides/your-data) apply. Only check text you are authorized to share. Spellit has no analytics or third-party server.
 
+### Token usage
+
+The top of the panel shows cumulative tokens sent, tokens received and estimated USD cost for live and manual checks in this Chrome profile. Tracking starts with version 1.3.0. It uses the usage counts in OpenAI responses, including instructions and each part of a long passage. Only aggregate counts and estimated cost are saved. They persist across restarts and key changes.
+
+Spellit multiplies the reported token counts by [standard GPT-6 Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna). Per million tokens, ordinary input costs $0.10, cached input $0.01, cache writes $0.125 and output $0.50. [Cache reads and writes](https://developers.openai.com/api/docs/guides/prompt-caching) are subtracted from ordinary input before pricing. The estimate can differ from your bill when a response never reaches Spellit, usage details are missing, or your account uses different pricing.
+
 ### macOS Keychain
 
-The helper saves a local, non-syncing generic password named **Spellit OpenAI API key** in the login Keychain. Each Chrome profile gets a random account ID. Chrome retains that ID and the live-checking preference. The panel sends a newly entered key to the helper through [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). For checks, the helper reads the key and sends the request directly to the OpenAI Responses endpoint. It never returns the saved key to Chrome. Use a restricted key and monitor spending.
+The helper saves a local, non-syncing generic password named **Spellit OpenAI API key** in the login Keychain. Each Chrome profile gets a random account ID. Chrome retains that ID, the live-checking preference and usage totals. The panel sends a newly entered key to the helper through [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). For checks, the helper reads the key and sends the request directly to the OpenAI Responses endpoint. It never returns the saved key to Chrome. Use a restricted key and monitor spending.
 
 On upgrade from version 1.1.1, Spellit copies the old key into Keychain, verifies it by reading it back inside the helper, then removes the Chrome storage entry. If the helper is unavailable, the old entry remains in Chrome. Checks stay disconnected until you install the helper and reopen the panel. Spellit never falls back to saving new keys in browser storage. Removing the old entry cannot erase historical backups or guarantee physical erasure of old database records. Rotate the key if you need to invalidate prior copies.
 

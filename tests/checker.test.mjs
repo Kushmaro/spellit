@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkWriting, splitText, matchEdits, revisedText, LIMIT } from '../extension/checker.js';
+import { addUsage, formatCost } from '../extension/usage.js';
 
 const edit = (original, replacement) => ({ original, replacement, category: 'Grammar', reason: 'Fix' });
 globalThis.chrome = { runtime: { sendNativeMessage: () => assert.fail('Unexpected native request') } };
@@ -35,6 +36,31 @@ test('long passages round-trip without broken surrogate pairs', () => {
   const chunks = splitText(text);
   assert.ok(chunks.every(part => part.length <= 4000 && part.isWellFormed()));
   assert.equal(chunks.join(''), text);
+});
+
+test('Luna cost prices each input token once and includes generated tokens', () => {
+  const first = addUsage(undefined, { input_tokens: 1000, output_tokens: 80 });
+  assert.deepEqual(first, { input: 1000, output: 80, nanoUSD: 140000 });
+  const total = addUsage(first, {
+    input_tokens: 2000, input_tokens_details: { cached_tokens: 1000, cache_write_tokens: 400 },
+    output_tokens: 60, output_tokens_details: { reasoning_tokens: 20 }
+  });
+  assert.deepEqual(total, { input: 3000, output: 140, nanoUSD: 290000 });
+  assert.equal(formatCost(total.nanoUSD), '$0.00029');
+  assert.equal(formatCost(0), '$0.00');
+  assert.equal(formatCost(10), '<$0.000001');
+  assert.equal(formatCost(2_000_000_000), '$2.00');
+});
+
+test('counts each reported response, including incomplete reviews, without saving text', async t => {
+  const store = {};
+  navigator.locks ??= { request: (_, callback) => callback() };
+  chrome.storage = { local: { get: async () => ({ ...store }), set: async fields => Object.assign(store, fields) } };
+  const replies = [success([]), { status: 200, data: { status: 'incomplete' } }];
+  for (const reply of replies) reply.data.usage = { input_tokens: 350, output_tokens: 40 };
+  t.mock.method(chrome.runtime, 'sendNativeMessage', () => replies.shift());
+  await assert.rejects(run('long passage '.repeat(350)), /incomplete/);
+  assert.deepEqual(store, { usage: { input: 700, output: 80, nanoUSD: 110000 } });
 });
 
 test('sends bounded Luna requests with storage disabled and offsets later results', async t => {

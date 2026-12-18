@@ -82,7 +82,8 @@ async function run() {
           { original: 'write', replacement: 'writes', category: 'Grammar', reason: 'Use a singular verb with “she”.' },
           { original: 'thnk', replacement: 'think', category: 'Spelling', reason: 'Add the missing “i” in “think”.' }
         ];
-        return Promise.resolve({ status: 200, data: { status: 'completed', output: [
+        const usage = { input_tokens: 1234, output_tokens: 178 };
+        return Promise.resolve({ status: 200, data: { status: 'completed', usage, output: [
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
         ] } });
       };
@@ -95,6 +96,7 @@ async function run() {
       if (process.env.SCREENSHOTS) await panel.screenshot({animations: 'disabled', path: path.join(process.env.SCREENSHOTS, name + '.png')});
     }
     await panel.getByText('Check writing', {exact:true}).waitFor();
+    assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['0', '0', '$0.00']);
     assert.equal(await panel.isChecked('#live'), false);
     await panel.click('#settings');
     assert.equal(await panel.inputValue('#key'), '');
@@ -111,6 +113,8 @@ async function run() {
     assert.equal(await panel.evaluate(() => window.calls), 0);
     await panel.click('#check');
     await panel.waitForSelector('article');
+    await panel.getByText('1,234', { exact: true }).waitFor();
+    assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['1,234', '178', '$0.000212']);
     assert.equal(await panel.evaluate(() => window.calls), 1);
     assert.equal(await panel.locator('article').count(), 2);
     assert(await panel.isDisabled('#replace'));
@@ -159,6 +163,7 @@ async function run() {
     const reopened = await browser.newPage();
     await reopened.goto(url);
     await reopened.getByText('Connect OpenAI', { exact: true }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await reopened.locator('#usage dd').allTextContents(), ['2,468', '356', '$0.000425']);
     assert(await reopened.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
     console.log('Chrome extension flow, restart persistence and key removal passed.');
   } finally {

@@ -77,7 +77,8 @@ async function run() {
           { original: 'go', replacement: 'goes', category: 'Grammar', reason: 'Use the singular verb.' },
           { original: 'hom', replacement: 'home', category: 'Spelling', reason: 'Check the spelling.' }
         ].filter(e => input.split(' ').includes(e.original));
-        return { status: 200, data: {status: 'completed', output: [
+        const usage = { input_tokens: 400, output_tokens: 100 };
+        return { status: 200, data: {status: 'completed', usage, output: [
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
         ]} };
       };
@@ -120,6 +121,14 @@ async function run() {
     await lines.first().click();
     await card.getByText('Dismiss').click();
     await lines.first().waitFor({ state: 'detached' });
+    const panel = await b.newPage();
+    await panel.addInitScript(() => {
+      chrome.runtime.sendNativeMessage = async () => ({ connected: true });
+    });
+    await panel.goto(new URL('panel.html', sw.url()).href);
+    await panel.getByText('Check writing', { exact: true }).waitFor();
+    assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['400', '100', '$0.00009']);
+    await doc.bringToFront();
     await sw.evaluate(() => { self.delay = true; });
     await focus();
     await doc.keyboard.type(' go');
@@ -138,6 +147,7 @@ async function run() {
     await doc.waitForTimeout(150);
     await doc.keyboard.type(' now');
     await lines.first().waitFor();
+    assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['1,200', '300', '$0.00027']);
     await sw.evaluate(() => chrome.storage.local.remove('account'));
     await lines.first().waitFor({ state: 'detached' });
     console.log('Live checking, positioning, dismissal, verified paste, stale responses and pause/resume passed.');

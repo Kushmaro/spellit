@@ -21,9 +21,18 @@ header, .row, button { display: flex; align-items: center; gap: 9px }
 #live:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
 #liveInfo { margin: 6px 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line) }
 header {
-  background: white; border-bottom: 1px solid var(--line);
+  background: white;
   padding: 14px 18px; font-size: 21px; letter-spacing: -.8px;
 }
+#usage {
+  margin: 0; padding: 0 18px 13px; display: flex; flex-wrap: wrap; gap: 8px 14px;
+  background: white; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+#usage div { flex: 1 0 auto }
+#usage div + div { border-left: 1px solid var(--line); padding-left: 14px }
+#usage dt { color: var(--muted); font-size: 12px }
+#usage dd { margin: 1px 0 0; font-size: 15px; font-weight: 600 }
+#cost { color: var(--accent) }
 main { max-width: 640px; margin: auto; padding: 0 18px 22px }
 section { padding-top: 20px; animation: appear .18s ease-out }
 h1, h2, p { margin: 0 }
@@ -106,6 +115,9 @@ input { width: 100%; padding: 11px; margin-top: 5px; border: 1px solid #c9c9d6; 
 @keyframes spin { to { transform: rotate(360deg) } }
 @media (max-width: 325px) {
   main { padding-inline: 12px }
+  #usage { padding-inline: 12px; column-gap: 8px }
+  #usage div + div { padding-left: 8px }
+  #usage dd { font-size: 13px }
   .primary, .secondary { padding-inline: 8px; font-size: 13px }
   #copy svg { display: none }
 }
