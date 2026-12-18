@@ -54,10 +54,14 @@ const fixture = `<!doctype html>
     event.preventDefault();
   });
   frame.addEventListener('paste', event => {
-    value = value.slice(0, start) + event.clipboardData.getData('text/plain') + value.slice(end);
     window.pastes = (window.pastes || 0) + 1;
-    render();
-    event.preventDefault();
+    if (window.pasteMode !== 'uncanceled') event.preventDefault();
+    if (window.pasteMode === 'ignored') return;
+    value = value.slice(0, start) + event.clipboardData.getData('text/plain') + value.slice(end);
+    if (window.pasteMode === 'slow') {
+      window.selectionText = '';
+      setTimeout(render, 2500);
+    } else render();
   });
   frame.body.focus();
 </script>`;
@@ -173,6 +177,31 @@ async function run() {
     await doc.keyboard.press('Meta+s');
     assert.equal(await doc.evaluate(() => window.saved), true);
     assert.equal((await inputs()).length, 5);
+
+    // Cancellation and canvas updates are independent of whether Docs edited the text.
+    await sw.evaluate(() => chrome.storage.local.set({ account: 'test-account', live: true }));
+    const warnings = [];
+    for (const mode of ['uncanceled', 'slow', 'ignored']) {
+      await doc.reload();
+      await doc.waitForSelector('#spellit-inline', { state: 'attached' });
+      await doc.evaluate(mode => { window.pasteMode = mode; }, mode);
+      await focus();
+      await doc.keyboard.type('go hom', { delay: 50 });
+      await lines.first().waitFor();
+      await lines.first().click();
+      await card.getByText('Accept').click();
+      await doc.waitForFunction(() => window.pastes === 1);
+      if (mode === 'ignored') {
+        await card.getByText('Copy fix').waitFor();
+        assert.equal(await doc.getAttribute('#line', 'aria-label'), 'go hom');
+      } else {
+        await doc.waitForTimeout(2100);
+        if (await card.getByText('Copy fix').isVisible()) warnings.push(mode);
+        await doc.waitForFunction(() => document.getElementById('line').getAttribute('aria-label') === 'goes hom');
+      }
+      assert.equal(await doc.evaluate(() => window.pastes), 1);
+    }
+    assert.deepEqual(warnings, [], 'Successful fixes must not show the copy fallback');
     console.log('Live checking, positioning, dismissal, verified paste, stale responses and pause/resume passed.');
   } finally { await b.close(); }
 }

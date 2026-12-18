@@ -13,6 +13,7 @@
   let version = 0;
   let composing = false;
   let applying = false;
+  let pasteCheck;
   let currentUrl = location.href;
 
   // A Docs paragraph can contain many font runs and wrapped lines.
@@ -86,6 +87,7 @@
   async function apply(item, edit) {
     close();
     if (applying || !enabled) return;
+    clearTimeout(pasteCheck);
     if (!item.group.isConnected) return notice('The document moved. Click the underline again.');
     const fresh = paragraph(item.group);
     const boxes = ranges(fresh.runs, edit);
@@ -112,8 +114,8 @@
     redraw();
     if (version !== token || !enabled) return;
     const outcome = accessSelection({ original: edit.original, replacement: edit.replacement });
-    function offerCopy() {
-      show(first.x, first.bottom, element('p', 'Docs couldn’t apply the fix safely. Select the original text and paste the correction.'),
+    function offerCopy(message) {
+      show(first.x, first.bottom, element('p', message),
         element('button', 'Copy fix', async () => {
           try {
             await navigator.clipboard.writeText(edit.replacement);
@@ -123,20 +125,21 @@
           }
         }), element('button', 'Close', close));
     }
-    if (outcome !== 'sent') return offerCopy();
+    if (outcome !== 'sent') return offerCopy('Spellit couldn’t verify the selection. Select the original text and paste the correction.');
     // Keep the remaining suggestions only for the exact expected result.
     const revised = item.text.slice(0, edit.start) + edit.replacement + item.text.slice(edit.end);
     const shift = edit.replacement.length - edit.original.length;
     const remaining = (results.get(item.text) || []).filter(other => other !== edit);
     remember(revised, remaining.map(other => other.start < edit.end ? other :
       { ...other, start: other.start + shift, end: other.end + shift }));
-    // A handled paste event alone doesn't prove the editor applied it.
-    setTimeout(() => {
-      if (version !== token || !enabled) return;
-      const groups = [...editor.querySelectorAll(selector)].map(paragraph);
-      if (!groups.some(group => group.text === revised) && groups.some(group => group.text === item.text)) offerCopy();
-      redraw();
-    }, 500);
+    // The canvas can lag behind a successful paste. Only offer a manual
+    // fix if the same paragraph AND the exact selection remain unchanged.
+    pasteCheck = setTimeout(() => {
+      if (version !== token || !enabled || !item.group.isConnected) return;
+      if (paragraph(item.group).text === item.text && accessSelection() === edit.original) {
+        offerCopy('The original text still appears selected. Check the paragraph before pasting the fix.');
+      }
+    }, 2000);
   }
 
   function paragraphs() {

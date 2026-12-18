@@ -19,7 +19,9 @@ function accessSelection(change) {
     clipboardData: paste, bubbles: true, cancelable: true
   });
   target.dispatchEvent(event);
-  return event.defaultPrevented ? 'sent' : 'unsupported';
+  // Docs can apply a paste without canceling the event. "sent" only
+  // confirms dispatch after the exact selection check above.
+  return 'sent';
 }
 
 const pageId = crypto.randomUUID();
