@@ -68,20 +68,20 @@ async function run() {
     const sw = b.serviceWorkers()[0] || await b.waitForEvent('serviceworker');
     await sw.evaluate(async () => {
       self.inputs = [];
-      self.fetch = async (url, opts) => {
-        if (url !== 'https://api.openai.com/v1/responses' || opts.headers.Authorization !== 'Bearer sk-test') throw Error();
-        const { input } = JSON.parse(opts.body);
+      chrome.runtime.sendNativeMessage = async (host, message) => {
+        if (host !== 'com.kushmaro.spellit' || message.action !== 'proofread' || message.account !== 'test-account') throw Error();
+        const { input } = message.body;
         self.inputs.push(input);
         if (self.delay) await new Promise(resolve => { self.resume = resolve; });
         const edits = [
           { original: 'go', replacement: 'goes', category: 'Grammar', reason: 'Use the singular verb.' },
           { original: 'hom', replacement: 'home', category: 'Spelling', reason: 'Check the spelling.' }
         ].filter(e => input.split(' ').includes(e.original));
-        return Response.json({status: 'completed', output: [
+        return { status: 200, data: {status: 'completed', output: [
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
-        ]});
+        ]} };
       };
-      await chrome.storage.local.set({ apiKey: 'sk-test' });
+      await chrome.storage.local.set({ account: 'test-account' });
     });
     const inputs = () => sw.evaluate(() => self.inputs);
     await b.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: fixture }));
@@ -138,7 +138,7 @@ async function run() {
     await doc.waitForTimeout(150);
     await doc.keyboard.type(' now');
     await lines.first().waitFor();
-    await sw.evaluate(() => chrome.storage.local.remove('apiKey'));
+    await sw.evaluate(() => chrome.storage.local.remove('account'));
     await lines.first().waitFor({ state: 'detached' });
     console.log('Live checking, positioning, dismissal, verified paste, stale responses and pause/resume passed.');
   } finally { await b.close(); }

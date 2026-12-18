@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { checkWriting, splitText, matchEdits, revisedText, LIMIT } from '../extension/checker.js';
 
 const edit = (original, replacement) => ({ original, replacement, category: 'Grammar', reason: 'Fix' });
-const success = edits => Response.json({
+globalThis.chrome = { runtime: { sendNativeMessage: () => assert.fail('Unexpected native request') } };
+const success = edits => ({ status: 200, data: {
   status: 'completed',
   output: [{ type: 'reasoning' }, {
     type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }]
   }]
-});
-const run = (text, signal = new AbortController().signal) => checkWriting(text, 'sk-test', signal, () => {});
+} });
+const run = (text, signal = new AbortController().signal) => checkWriting(text, 'test-account', signal, () => {});
 
 test('rejects repeated, stale, overlapping, multiline and unchanged edits', () => {
   const valid = edit('teh apple', 'the apple');
@@ -40,16 +41,17 @@ test('sends bounded Luna requests with storage disabled and offsets later result
   const first = 'Teh ' + 'a'.repeat(3500) + '\n';
   const second = 'Teh ' + 'b'.repeat(500);
   const inputs = [];
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, 'https://api.openai.com/v1/responses');
-    assert.equal(options.headers.Authorization, 'Bearer sk-test');
-    const body = JSON.parse(options.body);
+  t.mock.method(chrome.runtime, 'sendNativeMessage', async (host, message) => {
+    assert.equal(host, 'com.kushmaro.spellit');
+    assert.equal(message.action, 'proofread');
+    assert.equal(message.account, 'test-account');
+    assert(!('key' in message));
+    const { body } = message;
     assert.equal(body.model, 'gpt-6-luna');
     assert.equal(body.store, false);
     assert.equal(body.reasoning.effort, 'none');
     assert.equal(body.text.format.strict, true);
     assert.equal(body.text.format.type, 'json_schema');
-    assert(!options.body.includes('sk-test'));
     inputs.push(body.input);
     return success([edit('Teh', 'The'), edit('missing', 'wrong')]);
   });
@@ -60,7 +62,7 @@ test('sends bounded Luna requests with storage disabled and offsets later result
 });
 
 test('empty, oversized and cancelled checks make no requests', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail());
+  const fetch = t.mock.method(chrome.runtime, 'sendNativeMessage', () => assert.fail());
   await assert.rejects(run(' '), /40,000/);
   await assert.rejects(run('a'.repeat(LIMIT + 1)), /40,000/);
   await assert.rejects(run('test', AbortSignal.abort()), { name: 'AbortError' });
@@ -69,7 +71,7 @@ test('empty, oversized and cancelled checks make no requests', async t => {
 
 test('cancellation stops subsequent requests', async t => {
   const controller = new AbortController();
-  const fetch = t.mock.method(globalThis, 'fetch', () => {
+  const fetch = t.mock.method(chrome.runtime, 'sendNativeMessage', () => {
     controller.abort();
     return success([]);
   });
@@ -79,13 +81,13 @@ test('cancellation stops subsequent requests', async t => {
 
 test('authentication, quota, refusal and incomplete responses never look like clean writing', async t => {
   const responses = [
-    new Response('sk-test', { status: 401 }),
-    new Response(null, { status: 429 }),
-    Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal' }] }] }),
-    Response.json({ status: 'incomplete' }),
+    { status: 401 },
+    { status: 429 },
+    { status: 200, data: { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal' }] }] } },
+    { status: 200, data: { status: 'incomplete' } },
     success([])
   ];
-  t.mock.method(globalThis, 'fetch', () => responses.shift());
+  t.mock.method(chrome.runtime, 'sendNativeMessage', () => responses.shift());
   await assert.rejects(run('Hi'), error => /API key/.test(error.message) && !error.message.includes('sk-test'));
   await assert.rejects(run('Hi'), /usage limit/);
   await assert.rejects(run('Hi'), /couldn’t review/);

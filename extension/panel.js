@@ -1,5 +1,6 @@
 import { checkWriting, LIMIT, revisedText } from './checker.js';
 import { readSelection, replaceSelection } from './docs.js';
+import { credential } from './keychain.js';
 
 await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
@@ -48,6 +49,9 @@ function setConnected(value) {
   connected = value;
   $('#forget').hidden = !value;
   $('#save').textContent = value ? 'Update key' : 'Save key';
+  $('#keyInfo').textContent = value
+    ? 'Saved in macOS Keychain. Enter a new key to replace it.'
+    : 'Save your key in macOS Keychain. Spellit uses a local helper to contact OpenAI.';
   updateLive($('#live').checked);
   updateDraft();
 }
@@ -55,25 +59,39 @@ function setConnected(value) {
 $('#settings').onclick = () => settings.showModal();
 $('#close').onclick = () => settings.close();
 settings.onclose = () => { $('#key').value = ''; };
-$('#connect').onsubmit = async event => {
+async function updateKey(action) {
+  $('#keyError').hidden = true;
+  $('#save').disabled = $('#forget').disabled = true;
+  try {
+    const active = await credential(action, action === 'save' ? $('#key').value : undefined);
+    setConnected(active);
+    if (action !== 'status') {
+      settings.close();
+      feedback(active ? 'Key saved in macOS Keychain.' : 'Key removed.');
+    }
+  } catch (error) {
+    const { apiKey, account } = await chrome.storage.local.get(['apiKey', 'account']);
+    if (action === 'status') setConnected(false);
+    const warning = apiKey ? 'Your previous key is still in Chrome storage. ' : '';
+    $('#forget').hidden = !apiKey && !account;
+    $('#keyError').textContent = warning + error.message;
+    $('#keyError').hidden = false;
+    if (!settings.open) feedback(warning + error.message, true);
+  } finally {
+    $('#save').disabled = $('#forget').disabled = false;
+  }
+}
+$('#connect').onsubmit = event => {
   event.preventDefault();
-  await chrome.storage.local.set({ apiKey: $('#key').value });
-  setConnected(true);
-  settings.close();
-  feedback('Key saved on this device.');
+  updateKey('save');
 };
-$('#forget').onclick = async () => {
-  await chrome.storage.local.remove('apiKey');
-  setConnected(false);
-  settings.close();
-  feedback('Key removed.');
-};
+$('#forget').onclick = () => updateKey('forget');
 chrome.storage.local.onChanged.addListener(changes => {
-  if (changes.apiKey) setConnected(!!changes.apiKey.newValue);
+  if (changes.account) setConnected(!!changes.account.newValue);
   if (changes.live) updateLive(changes.live.newValue);
 });
 updateLive((await chrome.storage.local.get('live')).live ?? true);
-setConnected(!!(await chrome.storage.local.get('apiKey')).apiKey);
+await updateKey('status');
 
 draft.oninput = () => {
   feedback();
@@ -104,9 +122,9 @@ $('#check').onclick = async () => {
   feedback();
   updateDraft();
   try {
-    const { apiKey } = await chrome.storage.local.get('apiKey');
-    if (!apiKey) return settings.showModal();
-    review = await checkWriting(draft.value, apiKey, request.signal, (part, total) => {
+    const { account } = await chrome.storage.local.get('account');
+    if (!account) return settings.showModal();
+    review = await checkWriting(draft.value, account, request.signal, (part, total) => {
       if (total > 1) $('#action').textContent = 'Checking ' + part + ' of ' + total + '…';
     });
     history = [];

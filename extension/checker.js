@@ -1,3 +1,5 @@
+import { native } from './keychain.js';
+
 export const MODEL = 'gpt-6-luna';
 export const LIMIT = 40000;
 
@@ -71,28 +73,28 @@ export function revisedText(text, edits) {
   return result + text.slice(cursor);
 }
 
-async function requestEdits(input, key, signal) {
-  const response = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    redirect: 'error',
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
-    body: JSON.stringify({
+async function requestEdits(input, account, signal) {
+  const request = native({
+    action: 'proofread', account,
+    body: {
       model: MODEL, store: false, reasoning: { effort: 'none' },
       max_output_tokens: 6000, instructions, input,
       text: { format: { type: 'json_schema', name: 'proofreading', strict: true, schema } }
-    })
+    }
   });
-  if (!response.ok) {
+  const cancelled = new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  const { status, data } = await Promise.race([request, cancelled]);
+  if (status !== 200) {
     const message = {
       401: 'OpenAI rejected this API key. Update it in Settings.',
       403: 'Check the permissions on your OpenAI key and access to GPT-6 Luna.',
       404: 'GPT-6 Luna isn’t available to this OpenAI project. Check model access.',
       429: 'OpenAI reached a usage limit. Check your API credit or try again later.'
-    }[response.status];
-    throw new Error(message || 'OpenAI couldn’t check this text (HTTP ' + response.status + '). Try again.');
+    }[status];
+    throw new Error(message || 'OpenAI couldn’t check this text (HTTP ' + status + '). Try again.');
   }
-  const data = await response.json();
   if (data.status !== 'completed') throw new Error('The review was incomplete. Try a shorter passage.');
   const content = data.output.filter(item => item.type === 'message').flatMap(item => item.content);
   const output = content.find(part => part.type === 'output_text');
@@ -100,7 +102,7 @@ async function requestEdits(input, key, signal) {
   return JSON.parse(output.text).edits;
 }
 
-export async function checkWriting(text, key, signal, progress) {
+export async function checkWriting(text, account, signal, progress) {
   if (!text.trim() || text.length > LIMIT) throw new Error('Choose a passage of 40,000 characters or fewer.');
   const parts = splitText(text);
   let offset = 0;
@@ -110,7 +112,7 @@ export async function checkWriting(text, key, signal, progress) {
     signal.throwIfAborted();
     if (part.trim()) {
       progress(index + 1, parts.length);
-      const suggestions = await requestEdits(part, key, signal);
+      const suggestions = await requestEdits(part, account, signal);
       const matches = matchEdits(part, suggestions, offset);
       skipped += suggestions.length - matches.length;
       edits.push(...matches);

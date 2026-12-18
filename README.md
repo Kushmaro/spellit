@@ -4,10 +4,13 @@ Spellit checks spelling, grammar, punctuation and sentence clarity as you type i
 
 ## Install or update
 
-1. Download the repository from GitHub with **Code → Download ZIP** and extract it, or use your local checkout.
-2. Open `chrome://extensions` in desktop Chrome 116 or newer. Enable **Developer mode**, click **Load unpacked** and select the `extension` folder containing `manifest.json`. Keep that folder in place. If updating an existing installation, click **Reload** on Spellit instead.
-3. **Refresh any open Google Docs tabs** so Spellit can request the text layout when Docs starts.
-4. Pin Spellit from the extensions menu, open the panel and select **Connect OpenAI**. Enter a [dedicated API key](https://platform.openai.com/api-keys) for a project with credit, Responses API write permission and access to `gpt-6-luna`. Saving the key makes no API call.
+Spellit requires macOS, desktop Google Chrome 116 or newer, and the Xcode Command Line Tools with Swift 5.7 or newer. Run `xcode-select --install` if you need the tools.
+
+1. Extract the ZIP or use your checkout. Choose a permanent location. When upgrading, keep the same `extension` folder path so Chrome retains the existing extension ID and can migrate your key.
+2. Run `./macos/install.command` in Terminal from the project root. This builds and locally signs a Swift helper and registers it with Chrome for the current macOS user. The installer authorizes only the unpacked extension ID derived from this checkout. Repeat this step if you move the folder or update the helper.
+3. Open `chrome://extensions` in Chrome. Click **Reload** on the existing Spellit installation. For a first installation, turn on **Developer mode**, choose **Load unpacked** and select the `extension` folder. Allow Chrome to communicate with native applications for the Keychain integration.
+4. Open Spellit. If an earlier version saved your key, open **Settings** and look for **Saved in macOS Keychain**. Otherwise choose **Connect OpenAI** and enter a [dedicated API key](https://platform.openai.com/api-keys) with credit, Responses API write permission and access to `gpt-6-luna`. Saving the key makes no API call.
+5. Refresh any open Google Docs tabs to load the updated extension.
 
 ## Check as you type
 
@@ -30,22 +33,27 @@ For imported text, **Replace selection** sends the preview to the original Doc. 
 
 Each API call incurs usage on your OpenAI project. Spellit sends text directly to OpenAI with `store: false`. [OpenAI's API data policies](https://developers.openai.com/api/docs/guides/your-data) apply. Only check text you are authorized to share. Spellit has no analytics or third-party server.
 
-Spellit remembers your API key and live-checking preference across browser restarts and extension reloads in [local Chrome extension storage](https://developer.chrome.com/docs/extensions/reference/api/storage#property-local). After upgrading from the session-only version, enter the key once more. **Settings → Forget key** removes the saved key and disconnects all tabs. Uninstalling Spellit clears both settings.
+### macOS Keychain
 
-Only the extension panel and background worker have access to the saved key. Spellit never sends it to Google Docs or Chrome Sync. [Chrome extension storage is unencrypted](https://developer.chrome.com/docs/extensions/develop/security-privacy/user-privacy), so someone with access to your profile files could read it. The panel draft lives in memory. Each Docs tab keeps up to 40 recent paragraph results in memory to avoid rechecking unchanged text.
+The helper saves a local, non-syncing generic password named **Spellit OpenAI API key** in the login Keychain. Each Chrome profile gets a random account ID. Chrome retains that ID and the live-checking preference. The panel sends a newly entered key to the helper through [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). For checks, the helper reads the key and sends the request directly to the OpenAI Responses endpoint. It never returns the saved key to Chrome. Use a restricted key and monitor spending.
 
-Browser-side keys carry risk. Use a separate restricted key on a trusted profile and monitor spending. [OpenAI recommends a server-side key for distributed apps](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
+On upgrade from version 1.1.1, Spellit copies the old key into Keychain, verifies it by reading it back inside the helper, then removes the Chrome storage entry. If the helper is unavailable, the old entry remains in Chrome. Checks stay disconnected until you install the helper and reopen the panel. Spellit never falls back to saving new keys in browser storage. Removing the old entry cannot erase historical backups or guarantee physical erasure of old database records. Rotate the key if you need to invalidate prior copies.
+
+**Settings → Forget key** deletes the Keychain entry and disconnects this profile. Do this before uninstalling. Removing the extension alone leaves the Keychain item and helper installed. If you already uninstalled, you can delete the item in Keychain Access. The installer places the helper at `~/Library/Application Support/Spellit/spellit-keychain` and the Chrome registration at `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.kushmaro.spellit.json`. Remove those two files to uninstall the helper after forgetting the key.
+
+The panel draft lives in memory. Each Docs tab keeps up to 40 recent paragraph results in memory to avoid rechecking unchanged text.
 
 ## Development
 
-The extension requires no build or runtime dependencies. Run these tests with Node.js 22.12 or newer.
+Install the helper as above, then run these tests with Node.js 22.12 or newer.
 
 ```sh
 node --test tests/checker.test.mjs
+node tests/keychain.cjs
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node tests/chrome.cjs
 node tests/live.cjs
 ```
 
-The browser tests load the extension in a temporary Chromium profile with simulated Docs and OpenAI responses. They need no real key. Before relying on automatic edits, test in a disposable editable document with your own key.
+The browser tests load the extension in a temporary Chromium profile with simulated Docs and OpenAI responses. The native and migration tests use disposable entries in your login Keychain. They need no real key. Before relying on automatic edits, test in a disposable editable document with your own key.

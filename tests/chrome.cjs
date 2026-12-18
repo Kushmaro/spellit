@@ -1,4 +1,4 @@
-// Run with Playwright and its Chromium build installed. All sites are simulated.
+// Uses the installed macOS helper with a disposable account. OpenAI and Docs are simulated.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -9,6 +9,9 @@ const original = 'She write very well. I thnk it is clear.';
 
 async function run() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'spellit-'));
+  const hosts = 'NativeMessagingHosts/com.kushmaro.spellit.json';
+  fs.mkdirSync(path.join(profile, 'NativeMessagingHosts'));
+  fs.copyFileSync(path.join(os.homedir(), 'Library/Application Support/Google/Chrome', hosts), path.join(profile, hosts));
   const launch = () => chromium.launchPersistentContext(profile, {
     channel: 'chromium', headless: true, viewport: { width: 360, height: 740 },
     args: ['--disable-extensions-except=' + dir, '--load-extension=' + dir]
@@ -19,18 +22,33 @@ async function run() {
     const worker = browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker');
     const url = new URL('panel.html', worker.url()).href;
     const setup = await browser.newPage();
+    // Simulate an existing 1.1.1 installation and a missing helper on first open.
+    await worker.evaluate(() => chrome.storage.local.set({ apiKey: 'sk-test-legacy' }));
+    await setup.addInitScript(() => {
+      if (!sessionStorage.failedOnce) {
+        sessionStorage.failedOnce = true;
+        chrome.runtime.sendNativeMessage = async () => { throw Error('unavailable'); };
+      }
+    });
     await setup.goto(url);
-    await setup.getByText('Connect OpenAI', { exact: true }).click();
-    await setup.fill('#key', 'sk-test');
-    await setup.click('#save');
+    await setup.getByText(/previous key is still in Chrome storage/).first().waitFor();
+    assert(await setup.evaluate(async () => (await chrome.storage.local.get('apiKey')).apiKey === 'sk-test-legacy'));
+    await setup.reload();
     await setup.getByText('Check writing', { exact: true }).waitFor();
+    const account = await setup.evaluate(async () => (await chrome.storage.local.get('account')).account);
+    assert.match(account, /^[0-9a-f-]{36}$/);
+    assert(await setup.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
+    await setup.click('#settings');
+    await setup.fill('#key', 'sk-test-update');
+    await setup.click('#save');
+    await setup.getByText('Key saved in macOS Keychain.').waitFor();
+    assert(await setup.evaluate(async () => !JSON.stringify(await chrome.storage.local.get()).includes('sk-test')));
     assert(await setup.evaluate(async () => !(await chrome.storage.sync.get('apiKey')).apiKey));
     await setup.uncheck('#live');
     await setup.getByText('Only manual checks will run.').waitFor();
     await browser.close();
     browser = await launch();
     browser.setDefaultTimeout(5000);
-    let calls = 0;
     await browser.route('https://**/*', route => {
       const req = route.request();
       if (req.url() === 'https://docs.google.com/document/d/test/edit') {
@@ -50,22 +68,26 @@ async function run() {
             });
           </script>` });
       }
-      if (req.url() !== 'https://api.openai.com/v1/responses') return route.abort();
-      calls++;
-      assert.equal(req.headers().authorization, 'Bearer sk-test');
-      assert.equal(req.postDataJSON().input, original);
-      const edits = [
-        { original: 'write', replacement: 'writes', category: 'Grammar', reason: 'Use a singular verb with “she”.' },
-        { original: 'thnk', replacement: 'think', category: 'Spelling', reason: 'Add the missing “i” in “think”.' }
-      ];
-      return route.fulfill({ json: { status: 'completed', output: [
-        { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
-      ] } });
+      return route.abort();
     });
     const panel = await browser.newPage();
-    await panel.addInitScript(() => {
+    await panel.addInitScript(({account, original}) => {
+      window.calls = 0;
+      const send = chrome.runtime.sendNativeMessage.bind(chrome.runtime);
+      chrome.runtime.sendNativeMessage = (host, message) => {
+        if (message.action !== 'proofread') return send(host, message);
+        if (message.account !== account || message.body.input !== original || message.key) throw Error();
+        window.calls++;
+        const edits = [
+          { original: 'write', replacement: 'writes', category: 'Grammar', reason: 'Use a singular verb with “she”.' },
+          { original: 'thnk', replacement: 'think', category: 'Spelling', reason: 'Add the missing “i” in “think”.' }
+        ];
+        return Promise.resolve({ status: 200, data: { status: 'completed', output: [
+          { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
+        ] } });
+      };
       navigator.clipboard.writeText = async value => { window.copied = value; };
-    });
+    }, { account, original });
     const errors = [];
     panel.on('pageerror', e => errors.push(e.message));
     await panel.goto(url);
@@ -86,10 +108,10 @@ async function run() {
     await panel.waitForFunction(() => document.querySelector('#draft').value || !document.querySelector('#feedback').hidden);
     if (!await panel.inputValue('#draft')) throw new Error(await panel.textContent('#feedback'));
     assert.equal(await panel.inputValue('#draft'), original);
-    assert.equal(calls, 0);
+    assert.equal(await panel.evaluate(() => window.calls), 0);
     await panel.click('#check');
     await panel.waitForSelector('article');
-    assert.equal(calls, 1);
+    assert.equal(await panel.evaluate(() => window.calls), 1);
     assert.equal(await panel.locator('article').count(), 2);
     assert(await panel.isDisabled('#replace'));
     await screenshot('review');
@@ -129,6 +151,8 @@ async function run() {
     await panel.click('#settings');
     await panel.click('#forget');
     await panel.getByText('Key removed.').waitFor();
+    assert.equal(await panel.evaluate(async id => (await chrome.runtime.sendNativeMessage(
+      'com.kushmaro.spellit', { action: 'status', account: id })).connected, account), false);
     assert.deepEqual(errors, []);
     await browser.close();
     browser = await launch();
@@ -138,6 +162,11 @@ async function run() {
     assert(await reopened.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
     console.log('Chrome extension flow, restart persistence and key removal passed.');
   } finally {
+    const active = browser.serviceWorkers()[0];
+    if (active) await active.evaluate(async () => {
+      const { account } = await chrome.storage.local.get('account');
+      if (account) await chrome.runtime.sendNativeMessage('com.kushmaro.spellit', { action: 'forget', account });
+    });
     await browser.close();
     fs.rmSync(profile, { recursive: true, force: true });
   }
