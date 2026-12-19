@@ -165,6 +165,18 @@ async function run() {
     await reopened.getByText('Connect OpenAI', { exact: true }).waitFor({ timeout: 5000 });
     assert.deepEqual(await reopened.locator('#usage dd').allTextContents(), ['2,468', '356', '$0.000425']);
     assert(await reopened.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
+    await reopened.evaluate(() => { navigator.clipboard.writeText = async value => { window.copied = value; }; });
+    await reopened.click('#settings');
+    await reopened.click('#diagnostics summary');
+    await reopened.getByText(/panel · unverified/).waitFor();
+    await reopened.click('#copyLog');
+    const log = await reopened.evaluate(() => window.copied);
+    assert.match(log, /Selection matched · Paste sent/);
+    assert.match(log, /Selection mismatch · No paste/);
+    assert.doesNotMatch(log, /She write|another sentence|docs.google.com|sk-test/);
+    await reopened.click('#clearLog');
+    await reopened.getByText('No fixes recorded yet.').waitFor();
+    assert.equal(await reopened.evaluate(async () => (await chrome.storage.local.get('diagnostics')).diagnostics), undefined);
     console.log('Chrome extension flow, restart persistence and key removal passed.');
   } finally {
     const active = browser.serviceWorkers()[0];

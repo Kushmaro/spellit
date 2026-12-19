@@ -110,6 +110,10 @@ dialog { width: min(390px, 94vw); border: none; border-radius: 14px; padding: 20
 dialog::backdrop { background: #1c1c364d }
 dialog p { margin: 10px 0 14px }
 dialog a, label { font-size: 13px; font-weight: 600 }
+#diagnostics { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; font-size: 13px }
+#diagnostics summary { cursor: pointer; font-weight: 600 }
+#fixLog { background: #f9f9fc; padding: 10px; border-radius: 8px; max-height: 25vh; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; margin: 0 }
 input { width: 100%; padding: 11px; margin-top: 5px; border: 1px solid #c9c9d6; border-radius: 8px; outline: none }
 @keyframes appear { from { opacity: 0; transform: translateY(3px) } }
 @keyframes spin { to { transform: rotate(360deg) } }

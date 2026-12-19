@@ -95,7 +95,7 @@ function createSpellitOverlay(apply, redraw) {
     event.stopImmediatePropagation();
     if (event.repeat) return false;
     if (!correction) return true;
-    if (key === 's') correction.accept();
+    if (key === 's') correction.accept('shortcut');
     else correction.dismiss();
     return false;
   }
@@ -190,7 +190,7 @@ function createSpellitOverlay(apply, redraw) {
     fix.dir = 'auto';
     fix.className = 'fix';
     const box = line.getBoundingClientRect();
-    const accept = () => apply(item, edit);
+    const accept = (trigger = 'click') => apply(item, edit, trigger);
     const dismiss = () => {
       edit.dismissed = true;
       close();
