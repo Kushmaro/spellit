@@ -2,12 +2,14 @@
   const selector = '.kix-canvas-tile-text g[role="paragraph"]';
   const measure = document.createElement('canvas').getContext('2d');
   const results = new Map();
-  const { marks, close, show, notice, element, underline, shortcut, proofread } = createSpellitOverlay(apply, redraw);
+  const { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted } = createSpellitOverlay(apply, redraw);
 
   let enabled = false;
   let live = false;
   let editor;
   let before;
+  const typingLines = new Set();
+  let generation = 0;
   let timer;
   let frame;
   let version = 0;
@@ -46,7 +48,7 @@
       const rtl = /^[^a-zA-Z\u0590-\u08ff]*[\u0590-\u08ff]/u.test(value);
       const x = rtl ? box.right - prefix : box.left + prefix;
       const x2 = rtl ? box.right - end : box.left + end;
-      boxes.push({ x, x2, y: box.top + box.height / 2, bottom: box.bottom });
+      boxes.push({ x, x2, y: box.top + box.height / 2, top: box.top, bottom: box.bottom });
     }
     return boxes;
   }
@@ -60,14 +62,14 @@
       const bounds = group.getBoundingClientRect();
       if (bounds.bottom < viewport.top || bounds.top > viewport.bottom) continue;
       const item = paragraph(group);
-      for (const edit of results.get(item.text) || []) {
+      for (const edit of reviewed(item.text, results).edits) {
         if (edit.dismissed) continue;
-        for (const { x, x2, bottom } of ranges(item.runs, edit)) {
+        for (const { x, x2, top, bottom } of ranges(item.runs, edit)) {
           if (bottom < viewport.top + 6 || bottom > viewport.bottom) continue;
           const left = Math.max(viewport.left, Math.min(x, x2));
           const right = Math.min(viewport.right, Math.max(x, x2));
           if (right <= left) continue;
-          underline(item, edit, left, right, bottom);
+          underline(item, edit, left, right, top, bottom);
         }
       }
     }
@@ -77,18 +79,18 @@
     if (!frame && enabled && results.size) frame = requestAnimationFrame(draw);
   }
 
-  function remember(text, edits) {
-    results.set(text, edits);
-    if (results.size > 40) results.delete(results.keys().next().value);
-  }
-
   // Let Docs select through its own mouse handler, then verify the exact
   // selected text synchronously in accessSelection before sending any paste.
   async function apply(item, edit) {
     close();
     if (applying || !enabled) return;
     clearTimeout(pasteCheck);
-    if (!item.group.isConnected) return notice('The document moved. Click the underline again.');
+    if (!item.group.isConnected) {
+      // Docs can replace the canvas nodes while the preview is open.
+      const matches = paragraphs().filter(current => current.text === item.text);
+      if (matches.length !== 1) return notice('The document moved. Hover over the underline again.');
+      item = matches[0];
+    }
     const fresh = paragraph(item.group);
     const boxes = ranges(fresh.runs, edit);
     if (item.text !== fresh.text || !boxes.length) {
@@ -126,12 +128,7 @@
         }), element('button', 'Close', close));
     }
     if (outcome !== 'sent') return offerCopy('Spellit couldn’t verify the selection. Select the original text and paste the correction.');
-    // Keep the remaining suggestions only for the exact expected result.
-    const revised = item.text.slice(0, edit.start) + edit.replacement + item.text.slice(edit.end);
-    const shift = edit.replacement.length - edit.original.length;
-    const remaining = (results.get(item.text) || []).filter(other => other !== edit);
-    remember(revised, remaining.map(other => other.start < edit.end ? other :
-      { ...other, start: other.start + shift, end: other.end + shift }));
+    accepted(item.text, edit, results);
     // The canvas can lag behind a successful paste. Only offer a manual
     // fix if the same paragraph AND the exact selection remain unchanged.
     pasteCheck = setTimeout(() => {
@@ -146,19 +143,26 @@
     return [...editor.querySelectorAll(selector)].map(paragraph);
   }
 
+  // Clipboard text can include list markers, tabs and directional controls
+  // that are absent from the canvas. Only normalize for finding a paragraph.
+  function selectionKey(text) {
+    return text.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()
+      .replace(/^(?:[•◦▪●]|\d+[.)])\s+/u, '').replace(/\s+/gu, ' ');
+  }
+
   function checkCurrent() {
-    const selected = accessSelection()?.trim().replaceAll('\u00a0', ' ');
+    const selected = selectionKey(accessSelection() || '');
     const carets = editor.querySelectorAll('.kix-cursor-caret');
     const caret = carets.length === 1 && carets[0].getBoundingClientRect();
     const matches = paragraphs().filter(item => {
       if (!item.text.trim()) return false;
-      if (selected) return !selected.includes('\n') && item.text.replaceAll('\u00a0', ' ').includes(selected);
+      if (selected) return selectionKey(item.text).includes(selected);
       if (!caret?.height) return false;
       const y = caret.top + caret.height / 2;
       return item.runs.some(({ box }) => box.top <= y && y <= box.bottom);
     });
-    if (matches.length !== 1) return notice('Select one paragraph in Docs and press ⌘S again.');
-    checkParagraphs(matches, true);
+    if (new Set(matches.map(item => item.text)).size !== 1) return notice('Select one paragraph in Docs and press ⌘S again.');
+    checkParagraphs([matches[0]], true);
   }
 
   function check() {
@@ -171,22 +175,29 @@
     const changed = groups.filter(({ text }) => text.trim() && !baseline.has(text) && !results.has(text));
     const nearCaret = changed.filter(({ group }) => {
       const box = group.getBoundingClientRect();
-      return !caret?.height || (box.top <= caret.bottom + 24 && box.bottom >= caret.top - 24);
+      return !caret?.height || (box.top <= caret.bottom + 24 && box.bottom >= caret.top - 24) ||
+        [...typingLines].some(y => box.top <= y - editor.scrollTop + 24 && box.bottom >= y - editor.scrollTop - 24);
     });
+    typingLines.clear();
     checkParagraphs(nearCaret.slice(0, 3), false);
   }
 
   async function checkParagraphs(items, manual) {
     const token = version;
-    for (const { text } of items) {
-      if (token !== version || !enabled) return;
+    const session = generation;
+    for (const { text, group } of items) {
+      if (session !== generation || !enabled) return;
+      if (token !== version && (!group.isConnected || paragraph(group).text !== text)) continue;
+      if (!manual && results.has(text)) continue;
       if (text.length > 4000) return notice('This paragraph is too long for inline checking. Use the side panel.');
-      const reply = await proofread(text, manual);
-      if (token !== version || !enabled) return;
+      const reply = await proofread(text, manual, results);
+      if (session !== generation || !enabled) return;
+      // Typing in another paragraph must not discard this paragraph's result.
+      if (token !== version && !paragraphs().some(item => item.text === text)) continue;
       if (!reply) return notice('Refresh this tab to reconnect Spellit.');
       if (reply.error) return notice(reply.error);
       if (!reply.edits) return;
-      remember(text, reply.edits);
+      remember(results, text, reply.edits);
       redraw();
     }
   }
@@ -204,7 +215,12 @@
     version++;
     close();
     if (!live) return;
-    before ??= new Set(paragraphs().map(item => item.text));
+    if (!before) {
+      typingLines.clear();
+      before = new Set(paragraphs().map(item => item.text));
+    }
+    const caret = editor.querySelector('.kix-cursor-caret')?.getBoundingClientRect();
+    if (caret?.height) typingLines.add(caret.top + caret.height / 2 + editor.scrollTop);
     clearTimeout(timer);
     if (!composing) timer = setTimeout(check, 1200);
   }
@@ -220,7 +236,9 @@
   }
 
   function reset() {
+    generation++;
     version++;
+    typingLines.clear();
     before = null;
     composing = false;
     clearTimeout(timer);

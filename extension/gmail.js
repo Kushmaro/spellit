@@ -7,7 +7,7 @@
     '.gmail_signature', '[data-smartmail="gmail_signature"]', '.ajR', '.ajT',
     '[contenteditable="false"]', '[aria-hidden="true"]', '[hidden]', 'script', 'style'
   ].join(',');
-  const { marks, close, notice, underline, shortcut, proofread } = createSpellitOverlay(apply, redraw);
+  const { marks, close, notice, underline, shortcut, proofread, reviewed, remember, accepted } = createSpellitOverlay(apply, redraw);
   let drafts = new WeakMap();
   let active;
   let enabled = false;
@@ -18,11 +18,6 @@
   function draftFor(editor) {
     if (!drafts.has(editor)) drafts.set(editor, { id: crypto.randomUUID(), results: new Map(), version: 0 });
     return drafts.get(editor);
-  }
-
-  function remember(results, text, edits) {
-    results.set(text, edits);
-    if (results.size > 40) results.delete(results.keys().next().value);
   }
 
   // Group inline formatting into paragraphs, keeping text-node offsets so
@@ -74,12 +69,12 @@
       const { results } = draftFor(active);
       if (!results.size) return;
       for (const item of paragraphs(active)) {
-        for (const edit of results.get(item.text) || []) {
+        for (const edit of reviewed(item.text, results).edits) {
           if (edit.dismissed) continue;
           for (const box of rangeFor(item, edit).getClientRects()) {
             // Skip lines hidden behind another window or a scroll boundary.
             const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-            if (box.width && active.contains(hit)) underline(item, edit, box.left, box.right, box.bottom);
+            if (box.width && active.contains(hit)) underline(item, edit, box.left, box.right, box.top, box.bottom);
           }
         }
       }
@@ -129,11 +124,7 @@
       return notice('Gmail couldn’t apply the suggestion. Edit the text manually.');
     }
     const { results } = draftFor(item.editor);
-    const revised = item.text.slice(0, edit.start) + edit.replacement + item.text.slice(edit.end);
-    const shift = edit.replacement.length - edit.original.length;
-    const remaining = (results.get(item.text) || []).filter(other => other !== edit);
-    remember(results, revised, remaining.map(other => other.start < edit.end ? other :
-      { ...other, start: other.start + shift, end: other.end + shift }));
+    accepted(item.text, edit, results);
     redraw();
   }
 
@@ -150,7 +141,7 @@
     for (const { text, index } of items) {
       if (draft.version !== token || !editor.isConnected || paragraphs(editor)[index]?.text !== text) return;
       if (text.length > 4000) return notice('This paragraph is too long for inline checking. Use the side panel.');
-      const reply = await proofread(text, manual);
+      const reply = await proofread(text, manual, draft.results);
       if (draft.version !== token || drafts.get(editor) !== draft || !editor.isConnected || !enabled) return;
       if (!reply || reply.error) return notice(reply?.error || 'Refresh Gmail to reconnect Spellit.');
       if (!reply.edits) return;

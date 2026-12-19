@@ -1,4 +1,4 @@
-import { checkWriting } from './checker.js';
+import { checkWriting, inlineEdit } from './checker.js';
 import { credential } from './keychain.js';
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -37,8 +37,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (!enabled || message.type === 'status' || (!live && !message.manual)) return reply({ enabled, live });
     const text = message.text;
     if (typeof text !== 'string' || text.length > 4000) return reply({ edits: [] });
-    const { edits } = await checkWriting(text, account, new AbortController().signal, () => {});
-    reply({ edits });
+    const { edits, skipped } = await checkWriting(text, account, new AbortController().signal, () => {});
+    reply({ edits: edits.map(inlineEdit), skipped });
   }).catch(error => reply({ error: error.message }));
   return true;
 });
