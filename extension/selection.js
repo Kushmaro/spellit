@@ -24,10 +24,11 @@ function accessSelection(change) {
   return 'sent';
 }
 
-const pageId = crypto.randomUUID();
-
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message.type !== 'selection') return;
-  if (message.pageId && message.pageId !== pageId) return reply({ result: 'changed' });
-  reply({ pageId, result: accessSelection(message.change) });
-});
+function registerSelection() {
+  const pageId = crypto.randomUUID();
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message.type !== 'selection') return;
+    if (message.pageId && message.pageId !== pageId) return reply({ result: 'changed' });
+    reply({ pageId, result: accessSelection(message.change) });
+  });
+}

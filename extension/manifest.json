@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Spellit",
   "description": "Review spelling, grammar and clarity in Google Docs, Gmail drafts and pasted text using your OpenAI API key.",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/16.png",
@@ -11,7 +11,7 @@
     "128": "icons/128.png"
   },
   "action": { "default_title": "Open Spellit" },
-  "permissions": ["sidePanel", "storage", "nativeMessaging"],
+  "permissions": ["sidePanel", "storage", "nativeMessaging", "scripting"],
   "host_permissions": ["https://docs.google.com/*", "https://mail.google.com/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
