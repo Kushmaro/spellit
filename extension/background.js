@@ -1,5 +1,6 @@
 import { checkWriting, inlineEdit } from './checker.js';
 import { credential } from './keychain.js';
+import { recordDocsFix } from './diagnostics.js';
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
@@ -55,6 +56,10 @@ chrome.storage.local.onChanged.addListener(async changes => {
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.frameId !== 0 || !editors.some(url => sender.url?.startsWith(url))) return;
+  if (message.type === 'docsFix' && sender.url.startsWith(editors[0])) {
+    storageReady.then(() => recordDocsFix(message)).then(() => reply(true), () => reply(false));
+    return true;
+  }
   if (message.type !== 'status' && message.type !== 'proofread') return;
   liveSettings().then(async ({ account, enabled, live }) => {
     if (!enabled || message.type === 'status' || (!live && !message.manual)) return reply({ enabled, live });

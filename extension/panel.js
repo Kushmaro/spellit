@@ -2,6 +2,7 @@ import { checkWriting, LIMIT, revisedText } from './checker.js';
 import { readSelection, replaceSelection } from './docs.js';
 import { credential } from './keychain.js';
 import { formatCost } from './usage.js';
+import { clearDiagnostics } from './diagnostics.js';
 
 await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
@@ -87,6 +88,31 @@ $('#connect').onsubmit = event => {
   updateKey('save');
 };
 $('#forget').onclick = () => updateKey('forget');
+
+function showDiagnostics(entries = []) {
+  $('#logStatus').textContent = '';
+  $('#copyLog').disabled = $('#clearLog').disabled = !entries.length;
+  $('#fixLog').textContent = entries.slice().reverse().map(entry =>
+    new Date(entry.at).toLocaleString() + ' · v' + entry.version + '\n' +
+    entry.trigger + ' · ' + entry.outcome + ' · ' + entry.elapsedMs + ' ms\n' +
+    'Selection ' + entry.selection + ' · ' + (entry.pasteSent ? 'Paste sent' : 'No paste')
+  ).join('\n\n') || 'No fixes recorded yet.';
+}
+$('#diagnostics').ontoggle = async () => {
+  if ($('#diagnostics').open) showDiagnostics((await chrome.storage.local.get('diagnostics')).diagnostics);
+};
+$('#copyLog').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#fixLog').textContent);
+    $('#logStatus').textContent = 'Log copied.';
+  } catch {
+    $('#logStatus').textContent = 'Select the log and copy it manually.';
+  }
+};
+$('#clearLog').onclick = () => clearDiagnostics().catch(() => {
+  $('#logStatus').textContent = 'Couldn’t clear the log.';
+});
+
 function showUsage({ input = 0, output = 0, nanoUSD = 0 } = {}) {
   $('#sent').textContent = input.toLocaleString('en-US');
   $('#received').textContent = output.toLocaleString('en-US');
@@ -94,6 +120,7 @@ function showUsage({ input = 0, output = 0, nanoUSD = 0 } = {}) {
 }
 
 chrome.storage.local.onChanged.addListener(changes => {
+  if (changes.diagnostics && $('#diagnostics').open) showDiagnostics(changes.diagnostics.newValue);
   if (changes.usage) showUsage(changes.usage.newValue);
   if (changes.account) setConnected(!!changes.account.newValue);
   if (changes.live) updateLive(changes.live.newValue);

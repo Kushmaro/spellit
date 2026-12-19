@@ -19,7 +19,7 @@ Live checking defaults to on once you connect a key. The panel can stay closed. 
 - **Pause** by switching off **Check as I type in Docs and Gmail** in the side panel. This clears the underlines in both apps. Previously submitted requests may still be billed.
 - **Scope** is up to three changed paragraphs per typing pause, up to 4,000 UTF-16 units each. A request can include surrounding text in the same paragraph. Opening a document or draft or scrolling alone does not trigger a check. Use the side panel for existing writing, large pastes or longer paragraphs.
 - **Gmail** checks the message body in desktop compose windows and replies. It skips recipients, subjects, inbox messages, block quotes and Gmail-marked signatures and reply history. Unmarked text you paste or edit can be included. Underlines appear over the active draft and stay out of the email. Spellit never clicks Send.
-- **Compatibility** depends on the text annotations and editor events provided by the desktop Docs canvas. Complex layouts, mixed text directions, line wrapping and changes to Docs can interfere with positioning. Spellit checks the selected words before pasting. If a replacement cannot be verified or Docs ignores it, use **Copy fix** or manual copy and paste.
+- **Compatibility** depends on the text annotations and editor events provided by the desktop Docs canvas. Complex layouts, mixed text directions, line wrapping and changes to Docs can interfere with positioning. Spellit checks the selected words before pasting, then waits up to 3.5 seconds for the expected paragraph to appear. Only a matching paragraph confirms an inline fix. If Spellit offers **Copy fix**, check the document before pasting to avoid repeating an edit.
 - **Formatting** can change in a replaced span because Spellit inserts plain text. Review edits involving links or mixed formatting.
 
 ## Check one paragraph with ⌘S
@@ -37,6 +37,12 @@ Select a passage in Google Docs or the body of a Gmail draft, click **Use select
 Click a highlighted phrase to find its suggestion. **Accept** or **Dismiss** individual changes, **Accept all**, or **Undo** the last review action. **Edit text** returns to the editor with accepted changes. **Copy** puts the preview on the clipboard.
 
 For imported text, **Replace selection** applies the preview in the original document or draft. Keep the original passage selected. Spellit checks the tab, the document or draft identity and the selected text. It cannot distinguish two identical selections within the same document or draft. Verify changes before sending or sharing.
+
+## Troubleshoot a Google Docs fix
+
+Open **Settings → Google Docs diagnostics** to see recent attempts, newest first. **Copy log** copies the history to your clipboard. **Clear log** removes it from this Chrome profile. Spellit keeps the latest 500 attempts locally across restarts. Each entry records the time, version, action (click, shortcut or panel), selection match, paste dispatch, outcome and elapsed time. The log excludes document text, suggestions, URLs, document IDs and API keys. Logging and verification use no OpenAI tokens.
+
+An inline fix marked `verified` matched the expected text. `blocked` means Spellit couldn't verify the selection and did not paste. After a paste, `unchanged`, `different-text` and `target-lost` describe what Spellit could see when verification timed out. Typing or switching documents can interrupt verification. **Replace selection** in the side panel can span multiple paragraphs, so a dispatched panel paste is logged as `unverified`. Check the document for the result.
 
 ## Privacy and cost
 

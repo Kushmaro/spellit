@@ -24,11 +24,26 @@ function accessSelection(change) {
   return 'sent';
 }
 
+// A diagnostic contains only fixed status codes and timing. Never forward
+// the selection, replacement, URL or an exception message to the log.
+function logDocsFix(trigger, started, paste, outcome) {
+  if (!chrome.runtime?.id) return;
+  chrome.runtime.sendMessage({
+    type: 'docsFix', trigger, elapsedMs: Math.round(performance.now() - started), paste, outcome
+  }).catch(() => {});
+}
+
 function registerSelection() {
   const pageId = crypto.randomUUID();
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message.type !== 'selection') return;
-    if (message.pageId && message.pageId !== pageId) return reply({ result: 'changed' });
-    reply({ pageId, result: accessSelection(message.change) });
+    const started = performance.now();
+    const stale = message.pageId && message.pageId !== pageId;
+    const result = stale ? 'changed' : accessSelection(message.change);
+    if (message.change) {
+      logDocsFix('panel', started, stale ? undefined : result, stale ? 'stale' :
+        result === 'sent' ? 'unverified' : 'blocked');
+    }
+    reply({ pageId, result });
   });
 }

@@ -71,11 +71,25 @@ const fixture = `<!doctype html>
   frame.addEventListener('paste', event => {
     window.pastes = (window.pastes || 0) + 1;
     if (window.pasteMode !== 'uncanceled') event.preventDefault();
-    if (window.pasteMode === 'ignored') return;
+    if (window.pasteMode === 'ignored' || window.pasteMode === 'cleared') {
+      if (window.pasteMode === 'cleared') {
+        window.selectionText = '';
+        const group = line.parentElement;
+        group.replaceWith(group.cloneNode(true));
+        line = document.querySelector('#line');
+      }
+      return;
+    }
     value = value.slice(0, start) + event.clipboardData.getData('text/plain') + value.slice(end);
+    if (window.pasteMode === 'wrong') value = 'goose hom';
     if (window.pasteMode === 'slow') {
       window.selectionText = '';
-      setTimeout(render, 2500);
+      window.repaint = () => {
+        const group = line.parentElement;
+        group.replaceWith(group.cloneNode(true));
+        line = document.querySelector('#line');
+        render();
+      };
     } else render();
   });
   frame.body.focus();
@@ -162,6 +176,27 @@ async function run() {
     await panel.goto(new URL('panel.html', sw.url()).href);
     await panel.getByText('Check writing', { exact: true }).waitFor();
     assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['400', '100', '$0.00009']);
+    const logs = () => sw.evaluate(async () => (await chrome.storage.local.get('diagnostics')).diagnostics);
+    async function waitForFix(prior) {
+      for (let retry = 0; retry < 60; retry++) {
+        const entries = await logs();
+        if (entries.length > prior) {
+          assert.equal(entries.length, prior + 1);
+          return entries[prior];
+        }
+        await doc.waitForTimeout(50);
+      }
+      assert.fail('Missing log for fix ' + (prior + 1));
+    }
+    const events = await logs();
+    assert.deepEqual(events.map(({trigger, selection, pasteSent, outcome}) =>
+      [trigger, selection, pasteSent, outcome]), [
+      ['shortcut', 'mismatch', false, 'blocked'],
+      ['click', 'matched', true, 'verified']
+    ]);
+    assert.deepEqual(Object.keys(events[1]).sort(),
+      ['at', 'elapsedMs', 'outcome', 'pasteSent', 'selection', 'trigger', 'version']);
+    assert.ok(Date.parse(events[1].at) && events[1].elapsedMs >= 0);
     await doc.bringToFront();
     await sw.evaluate(() => { self.delay = true; });
     await focus();
@@ -207,24 +242,40 @@ async function run() {
     // Cancellation and canvas updates are independent of whether Docs edited the text.
     await sw.evaluate(() => chrome.storage.local.set({ account: 'test-account', live: true }));
     const warnings = [];
-    for (const mode of ['uncanceled', 'slow', 'ignored']) {
+    for (const mode of ['ignored', 'cleared', 'wrong', 'uncanceled', 'slow']) {
+      const prior = (await logs()).length;
       await doc.reload();
       await doc.waitForSelector('#spellit-inline', { state: 'attached' });
-      await doc.evaluate(mode => { window.pasteMode = mode; }, mode);
+      await doc.evaluate(mode => {
+        window.pasteMode = mode;
+        // An identical revised sentence elsewhere is not evidence that the paste worked.
+        document.querySelector('rect').setAttribute('aria-label', 'She goes hom');
+      }, mode);
       await focus();
       await doc.keyboard.type('go hom', { delay: 50 });
       await lines.first().waitFor();
       await lines.first().click();
       await card.getByText('Accept').click();
       await doc.waitForFunction(() => window.pastes === 1);
-      if (mode === 'ignored') {
+      if (mode === 'ignored' || mode === 'cleared' || mode === 'wrong') {
         await card.getByText('Copy fix').waitFor();
-        assert.equal(await doc.getAttribute('#line', 'aria-label'), 'go hom');
+        assert.equal(await doc.getAttribute('#line', 'aria-label'), mode === 'wrong' ? 'goose hom' : 'go hom');
+        assert.equal(await lines.count(), mode === 'wrong' ? 0 : 2,
+          'An unverified paste must not cache suggestions for the revised sentence');
       } else {
-        await doc.waitForTimeout(2100);
+        if (mode === 'slow') {
+          await doc.waitForTimeout(2500);
+          assert.equal(await doc.getAttribute('#line', 'aria-label'), 'go hom');
+          assert.equal((await logs()).length, prior);
+          await doc.evaluate(() => window.repaint());
+        }
         if (await card.getByText('Copy fix').isVisible()) warnings.push(mode);
         await doc.waitForFunction(() => document.getElementById('line').getAttribute('aria-label') === 'goes hom');
       }
+      const last = await waitForFix(prior);
+      assert.equal(last.outcome, ({ ignored: 'unchanged', cleared: 'unchanged', wrong: 'different-text' })[mode] || 'verified');
+      assert.equal(last.pasteSent, true);
+      if (mode === 'slow') assert.ok(last.elapsedMs >= 2400, JSON.stringify(await logs()));
       assert.equal(await doc.evaluate(() => window.pastes), 1);
     }
     assert.deepEqual(warnings, [], 'Successful fixes must not show the copy fallback');
@@ -308,9 +359,24 @@ async function run() {
       group.replaceWith(group.cloneNode(true));
       line = document.querySelector('#line');
     });
+    const beforeFix = (await logs()).length;
     await card.getByText('Accept').click();
     await doc.waitForFunction(() => window.pastes === 1);
     assert.equal(await doc.getAttribute('#line', 'aria-label'), 'goes home.');
+    await waitForFix(beforeFix);
+    await panel.evaluate(async () => {
+      const { recordDocsFix } = await import('./diagnostics.js');
+      const entry = (await chrome.storage.local.get('diagnostics')).diagnostics[0];
+      await chrome.storage.local.set({ diagnostics: Array(500).fill(entry) });
+      const attempt = { trigger: 'click', outcome: 'unchanged', elapsedMs: 42, paste: 'sent',
+        text: 'private writing', url: 'https://docs.google.com/', error: 'sk-test-secret' };
+      await Promise.all([recordDocsFix(attempt), recordDocsFix({ ...attempt, trigger: 'shortcut' })]);
+      await recordDocsFix({ ...attempt, outcome: attempt.text });
+    });
+    const capped = await logs();
+    assert.equal(capped.length, 500);
+    assert.deepEqual(capped.slice(-2).map(entry => entry.trigger), ['click', 'shortcut']);
+    assert.doesNotMatch(JSON.stringify(capped), /private writing|docs.google.com|sk-test|test-account|She go/);
     console.log('Live checking, positioning, dismissal, verified paste, stale responses and pause/resume passed.');
   } finally { await b.close(); }
 }

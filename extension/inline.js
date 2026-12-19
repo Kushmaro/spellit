@@ -19,7 +19,6 @@
   let version = 0;
   let composing = false;
   let applying = false;
-  let pasteCheck;
   let currentUrl = location.href;
 
   // A Docs paragraph can contain many font runs and wrapped lines.
@@ -83,22 +82,41 @@
     if (!frame && enabled && results.size) frame = requestAnimationFrame(draw);
   }
 
-  // Let Docs select through its own mouse handler, then verify the exact
-  // selected text synchronously in accessSelection before sending any paste.
-  async function apply(item, edit) {
+  async function apply(item, edit, trigger) {
     close();
     if (applying || !enabled) return;
-    clearTimeout(pasteCheck);
+    applying = true;
+    const started = performance.now();
+    const attempt = {};
+    let outcome = 'error';
+    try {
+      outcome = await applyFix(item, edit, attempt);
+    } catch {
+      notice('Spellit couldn’t verify the edit. Check the paragraph before trying again.');
+    } finally {
+      applying = false;
+      redraw();
+      logDocsFix(trigger, started, attempt.paste, outcome);
+    }
+  }
+
+  // Let Docs select through its own mouse handler, then verify the exact
+  // selected text synchronously in accessSelection before sending any paste.
+  async function applyFix(item, edit, attempt) {
     if (!item.group.isConnected) {
       // Docs can replace the canvas nodes while the preview is open.
       const matches = paragraphs().filter(current => current.text === item.text);
-      if (matches.length !== 1) return notice('The document moved. Hover over the underline again.');
+      if (matches.length !== 1) {
+        notice('The document moved. Hover over the underline again.');
+        return 'target-lost';
+      }
       item = matches[0];
     }
     const fresh = paragraph(item.group);
     const boxes = ranges(fresh.runs, edit);
     if (item.text !== fresh.text || !boxes.length) {
-      return notice('The text changed. Please review the updated paragraph.');
+      notice('The text changed. Please review the updated paragraph.');
+      return 'stale';
     }
     const first = boxes[0];
     const last = boxes.at(-1);
@@ -106,20 +124,32 @@
     const start = { clientX: first.x + 0.5, clientY: first.y };
     const end = { clientX: last.x2 + 0.5, clientY: last.y };
     const token = version;
+    const groups = [...editor.querySelectorAll(selector)];
+    const index = groups.indexOf(item.group);
+    // Docs can rebuild the SVG during selection or paste. Follow a new node
+    // in the same slot, never another existing paragraph with matching text.
+    function targetText() {
+      if (item.group.isConnected) return paragraph(item.group).text;
+      const current = editor.querySelectorAll(selector);
+      if (current.length === groups.length && current[index] && !groups.includes(current[index])) {
+        return paragraph(current[index]).text;
+      }
+    }
     const mouse = (type, point) => target.dispatchEvent(new MouseEvent(type, {
       view: window, bubbles: true, cancelable: true, detail: 1, buttons: type === 'mouseup' ? 0 : 1, ...point
     }));
-    applying = true;
     marks.replaceChildren();
     mouse('mousedown', start);
     mouse('mousemove', end);
     await new Promise(requestAnimationFrame);
     mouse('mouseup', end);
     await new Promise(requestAnimationFrame);
-    applying = false;
-    redraw();
-    if (version !== token || !enabled) return;
-    const outcome = accessSelection({ original: edit.original, replacement: edit.replacement });
+    if (version !== token || !enabled || currentUrl !== location.href) return 'interrupted';
+    if (targetText() !== item.text) {
+      notice('The text moved or changed. Review the paragraph again.');
+      return 'stale';
+    }
+    attempt.paste = accessSelection({ original: edit.original, replacement: edit.replacement });
     function offerCopy(message) {
       show(first.x, first.bottom, element('p', message),
         element('button', 'Copy fix', async () => {
@@ -131,16 +161,27 @@
           }
         }), element('button', 'Close', close));
     }
-    if (outcome !== 'sent') return offerCopy('Spellit couldn’t verify the selection. Select the original text and paste the correction.');
-    accepted(item.text, edit, results);
-    // The canvas can lag behind a successful paste. Only offer a manual
-    // fix if the same paragraph AND the exact selection remain unchanged.
-    pasteCheck = setTimeout(() => {
-      if (version !== token || !enabled || !item.group.isConnected) return;
-      if (paragraph(item.group).text === item.text && accessSelection() === edit.original) {
-        offerCopy('The original text still appears selected. Check the paragraph before pasting the fix.');
+    if (attempt.paste !== 'sent') {
+      offerCopy('Spellit couldn’t verify the selection. Select the original text and paste the correction.');
+      return 'blocked';
+    }
+
+    // Clipboard dispatch can precede the canvas update by several seconds.
+    const expected = item.text.slice(0, edit.start) + edit.replacement + item.text.slice(edit.end);
+    const deadline = performance.now() + 3500;
+    while (version === token && enabled && currentUrl === location.href) {
+      const observed = targetText();
+      if (observed === expected) {
+        accepted(item.text, edit, results);
+        return 'verified';
       }
-    }, 2000);
+      if (performance.now() >= deadline) {
+        offerCopy('Spellit couldn’t confirm the edit. Check the paragraph before pasting the fix.');
+        return observed === undefined ? 'target-lost' : observed === item.text ? 'unchanged' : 'different-text';
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return 'interrupted';
   }
 
   function paragraphs() {
@@ -209,7 +250,10 @@
   function typing(event) {
     if (!enabled || !editor || !event.isTrusted) return;
     if (event.type === 'keydown' || event.type === 'keyup') {
-      if (!composing && !applying && shortcut(event)) return checkCurrent();
+      if (!composing && shortcut(event)) {
+        if (!applying) checkCurrent();
+        return;
+      }
       if (event.type === 'keyup') return;
       if (event.key === 'Escape') close();
       if (event.ctrlKey || event.metaKey || (event.key.length !== 1 &&
@@ -273,7 +317,6 @@
     enabled = false;
     observer.disconnect();
     cancelAnimationFrame(frame);
-    clearTimeout(pasteCheck);
     reset();
   });
   document.addEventListener('load', event => {
