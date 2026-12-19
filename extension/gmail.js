@@ -1,4 +1,6 @@
 (() => {
+  if (globalThis.spellitActive || !location.href.startsWith('https://mail.google.com/mail/')) return;
+  globalThis.spellitActive = true;
   // Gmail creates compose windows and inline replies after page load. Match
   // the editor itself, independent of the user's language or mailbox route.
   const bodySelector = 'div[contenteditable="true"][role="textbox"].Am.Al.editable';
@@ -7,7 +9,8 @@
     '.gmail_signature', '[data-smartmail="gmail_signature"]', '.ajR', '.ajT',
     '[contenteditable="false"]', '[aria-hidden="true"]', '[hidden]', 'script', 'style'
   ].join(',');
-  const { marks, close, notice, underline, shortcut, proofread, reviewed, remember, accepted } = createSpellitOverlay(apply, redraw);
+  const { marks, close, notice, underline, shortcut, proofread, reviewed, remember, accepted,
+    capture, legacyKeys } = createSpellitOverlay(apply, redraw);
   let drafts = new WeakMap();
   let active;
   let enabled = false;
@@ -152,10 +155,10 @@
 
   document.addEventListener('focusin', event => {
     if (enabled && event.target.id !== 'spellit-inline') activate(event.target.closest(bodySelector));
-  }, true);
+  }, capture);
   document.addEventListener('focusout', event => {
     if (event.target === active) activate(null);
-  }, true);
+  }, capture);
 
   function draftSelection() {
     const selection = getSelection();
@@ -167,7 +170,7 @@
     return { editor, range };
   }
 
-  window.addEventListener('keydown', event => {
+  function onShortcut(event) {
     if (!enabled || applying || !event.target.matches?.(bodySelector) || !shortcut(event)) return;
     const { editor, range } = draftSelection();
     const items = editor === event.target ? paragraphs(editor).filter(item =>
@@ -175,7 +178,9 @@
     if (items.length !== 1) return notice('Select one paragraph in your draft and press ⌘S again.');
     activate(editor);
     checkParagraphs(editor, draftFor(editor), items, true);
-  }, true);
+  }
+  window.addEventListener('keydown', onShortcut, capture);
+  if (legacyKeys) window.addEventListener('keyup', onShortcut, capture);
 
   function typing(event) {
     const editor = event.target;
@@ -204,7 +209,11 @@
       draft.timer = setTimeout(() => check(editor, draft), 1200);
     }
   }
-  for (const type of ['beforeinput', 'input', 'compositionend']) document.addEventListener(type, typing, true);
+  for (const type of ['beforeinput', 'input', 'compositionend']) document.addEventListener(type, typing, capture);
+  capture.signal.addEventListener('abort', () => {
+    cancelAnimationFrame(frame);
+    setEnabled({ enabled: false, live: false });
+  });
 
   function setEnabled(settings) {
     enabled = settings.enabled;

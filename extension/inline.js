@@ -1,8 +1,12 @@
 (() => {
+  if (globalThis.spellitActive || !location.href.startsWith('https://docs.google.com/document/')) return;
+  globalThis.spellitActive = true;
+  registerSelection();
   const selector = '.kix-canvas-tile-text g[role="paragraph"]';
   const measure = document.createElement('canvas').getContext('2d');
   const results = new Map();
-  const { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted } = createSpellitOverlay(apply, redraw);
+  const { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted,
+    capture, legacyKeys } = createSpellitOverlay(apply, redraw);
 
   let enabled = false;
   let live = false;
@@ -204,8 +208,9 @@
 
   function typing(event) {
     if (!enabled || !editor || !event.isTrusted) return;
-    if (event.type === 'keydown') {
+    if (event.type === 'keydown' || event.type === 'keyup') {
       if (!composing && !applying && shortcut(event)) return checkCurrent();
+      if (event.type === 'keyup') return;
       if (event.key === 'Escape') close();
       if (event.ctrlKey || event.metaKey || (event.key.length !== 1 &&
           !['Enter', 'Backspace', 'Delete'].includes(event.key))) return;
@@ -231,8 +236,9 @@
     if (!next || next === input) return;
     input = next;
     for (const event of ['keydown', 'beforeinput', 'paste', 'cut', 'compositionstart', 'compositionend']) {
-      input.defaultView.addEventListener(event, typing, true);
+      input.defaultView.addEventListener(event, typing, capture);
     }
+    if (legacyKeys) input.defaultView.addEventListener('keyup', typing, capture);
   }
 
   function reset() {
@@ -257,14 +263,22 @@
     if (editor) attach();
   }
 
-  new MutationObserver(records => {
+  const observer = new MutationObserver(records => {
     setup();
     if (records.some(record => record.target.closest?.('.kix-canvas-tile-text') ||
         record.type === 'childList' && editor?.contains(record.target))) redraw();
-  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'transform'] });
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'transform'] });
+  capture.signal.addEventListener('abort', () => {
+    enabled = false;
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    clearTimeout(pasteCheck);
+    reset();
+  });
   document.addEventListener('load', event => {
     if (event.target.matches?.('.docs-texteventtarget-iframe')) attach();
-  }, true);
+  }, capture);
   chrome.runtime.onMessage.addListener(message => {
     if (message.type !== 'live') return;
     reset();

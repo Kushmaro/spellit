@@ -10,7 +10,7 @@ Spellit requires macOS, desktop Google Chrome 116 or newer, and the Xcode Comman
 2. Run `./macos/install.command` in Terminal from the project root. This builds and locally signs a Swift helper and registers it with Chrome for the current macOS user. The installer authorizes only the unpacked extension ID derived from this checkout. Repeat this step if you move the folder or update the helper.
 3. Open `chrome://extensions` in Chrome. Click **Reload** on the existing Spellit installation. For a first installation, turn on **Developer mode**, choose **Load unpacked** and select the `extension` folder. Allow Chrome to communicate with native applications for the Keychain integration.
 4. Open Spellit. If an earlier version saved your key, open **Settings** and look for **Saved in macOS Keychain**. Otherwise choose **Connect OpenAI** and enter a [dedicated API key](https://platform.openai.com/api-keys) with credit, Responses API write permission and access to `gpt-6-luna`. Saving the key makes no API call.
-5. Allow site access to `mail.google.com` for Gmail support. Refresh any open Google Docs and Gmail tabs to load the updated extension.
+5. Allow site access to `mail.google.com` for Gmail support. Starting with 1.7.0, clicking **Reload** in Chrome updates Spellit in open Docs and Gmail tabs in place. The extension uses Chrome’s `scripting` permission on these sites. Your draft, selection and scroll position stay in the page. Old popups and underlines clear. Type or press **⌘S** to check again. A Doc opened before Spellit was first installed may need one page refresh to enable canvas text annotations.
 
 ## Check as you type
 
@@ -72,6 +72,7 @@ npx playwright install chromium
 node tests/chrome.cjs
 node tests/live.cjs
 node tests/gmail.cjs
+node tests/reload.cjs
 ```
 
 The browser tests load the extension in a temporary Chromium profile with simulated Docs, Gmail and OpenAI responses. The native and migration tests use disposable entries in your login Keychain. They need no real key. Before relying on automatic edits, test in a disposable document or unsent draft with your own key.

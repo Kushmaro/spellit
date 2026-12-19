@@ -1,6 +1,19 @@
 function createSpellitOverlay(apply, redraw) {
+  // An extension reload invalidates messaging but leaves the old isolated
+  // world's DOM callbacks alive. Retire them before binding the new copy.
+  const previous = document.getElementById('spellit-inline');
+  const legacyKeys = previous && previous.dataset.spellitKeys !== 'current';
+  previous?.dispatchEvent(new Event('spellit-retire'));
+  previous?.remove();
+  const controller = new AbortController();
+  const capture = { capture: true, signal: controller.signal };
   const host = document.createElement('div');
   host.id = 'spellit-inline';
+  host.dataset.spellitKeys = legacyKeys ? 'legacy' : 'current';
+  host.addEventListener('spellit-retire', () => {
+    controller.abort();
+    close();
+  }, { once: true });
   host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
   const root = host.attachShadow({ mode: 'open' });
   const marks = document.createElement('div');
@@ -62,10 +75,21 @@ function createSpellitOverlay(apply, redraw) {
     show(innerWidth - 290, innerHeight, element('strong', 'Spellit'), element('p', message), element('button', 'Close', close));
   }
 
-  // Return true only when the editor should start a paragraph check.
+  // Pre-1.7 listeners swallow ⌘S keydown until the next navigation. Only
+  // use keyup on those tabs, and never handle the same press twice.
+  let handledSave = false;
   function shortcut(event) {
     if (!event.isTrusted || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.isComposing) return false;
     const key = event.key.toLowerCase();
+    if (event.type === 'keyup') {
+      if (!legacyKeys || key !== 's') return false;
+      if (handledSave) {
+        handledSave = false;
+        return false;
+      }
+    } else if (key === 's') {
+      handledSave = true;
+    }
     if (key !== 's' && !(correction && key === 'd')) return false;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -215,16 +239,16 @@ function createSpellitOverlay(apply, redraw) {
       line.preview();
       hover = line;
     }, 160);
-  }, true);
+  }, capture);
 
-  document.addEventListener('pointerdown', event => { if (event.target !== host) close(); }, true);
+  document.addEventListener('pointerdown', event => { if (event.target !== host) close(); }, capture);
   for (const event of ['scroll', 'resize']) window.addEventListener(event, e => {
     if (e.target !== popup) { close(); redraw(); }
-  }, true);
+  }, capture);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') close();
     else if (correction && (event.target === host || event.target === document.body)) shortcut(event);
-  }, true);
+  }, capture);
   root.addEventListener('mousedown', event => event.preventDefault());
-  return { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted };
+  return { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted, capture, legacyKeys };
 }
