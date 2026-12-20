@@ -116,15 +116,17 @@ dialog > .row { position: sticky; top: -20px; z-index: 1; background: white; mar
   font-size: 14px; font-weight: 600; cursor: pointer; list-style: none }
 .setting svg { color: var(--accent); flex: none }
 .setting small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400 }
-summary.setting::after { content: ''; width: 7px; height: 7px; flex: none; margin: 0 5px 0 auto;
-  border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg) }
-details[open] summary::after { transform: rotate(45deg) }
+summary.setting { position: relative; padding-right: 36px }
+summary.setting::after, .select::after { content: ''; position: absolute; right: 12px; top: 50%; width: 7px; height: 7px;
+  pointer-events: none; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-50%) rotate(-45deg) }
+details[open] summary::after, .select::after { transform: translateY(-70%) rotate(45deg) }
 summary:hover, summary:focus-visible { color: var(--accent) }
 dialog details { font-size: 13px; scroll-margin-top: 56px }
 dialog .options { display: grid; gap: 13px; padding: 4px 0 4px 30px }
 dialog .options label { font-size: 13px; font-weight: 500 }
-dialog select { display: block; width: 100%; margin: 4px 0 12px; border: 1px solid #c9c9d6;
-  border-radius: 8px; padding: 9px; font: inherit; background: white; color: var(--ink) }
+.select { position: relative; margin: 4px 0 12px }
+dialog select { appearance: none; display: block; width: 100%; border: 1px solid #c9c9d6;
+  border-radius: 8px; padding: 9px 36px 9px 12px; font: inherit; background: white; color: var(--ink) }
 dialog select:focus-visible { outline: 2px solid var(--accent) }
 #term { min-width: 0; margin: 0; padding: 9px }
 #addTerm button { padding: 10px 15px }
