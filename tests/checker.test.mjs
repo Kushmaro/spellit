@@ -45,6 +45,14 @@ test('locates a unique smart-quote match and limits the fix to whole changed wor
   assert.deepEqual(inlineEdit(addition), addition);
 });
 
+test('a missing word only needs the adjacent word selected, even in a long sentence', () => {
+  const text = 'Intro. Widget noticeably slower on the latest build.';
+  const [match] = matchEdits(text, [edit(text.slice(7), 'Widget is noticeably slower on the latest build.')]);
+  const change = inlineEdit(match);
+  assert.deepEqual(change, { ...edit('noticeably', 'is noticeably'), start: 14, end: 24 });
+  assert.equal(revisedText(text, [{ ...change, decision: 'accepted' }]), 'Intro. Widget is noticeably slower on the latest build.');
+});
+
 test('long passages round-trip without broken surrogate pairs', () => {
   const text = 'a'.repeat(3999) + '🍏' + 'Long. '.repeat(1700) + '\nLast.';
   const chunks = splitText(text);

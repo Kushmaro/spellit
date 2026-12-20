@@ -94,6 +94,14 @@ export function inlineEdit(edit) {
     end += left.pop().length;
     right.pop();
   }
+  // An insertion needs a nonempty selection. Keep the next unchanged
+  // word so Docs doesn't have to drag across the entire sentence.
+  if (!left.length && right.length && end) {
+    const next = words.segment(original).containing(start);
+    if (next.isWordLike && replacement.startsWith(next.segment, replacement.length - end)) {
+      end -= next.segment.length;
+    }
+  }
   const from = original.slice(start, original.length - end);
   const to = replacement.slice(start, replacement.length - end);
   if (!from.trim() || !to.trim()) return edit;

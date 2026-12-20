@@ -3,6 +3,7 @@
   globalThis.spellitActive = true;
   registerSelection();
   const selector = '.kix-canvas-tile-text g[role="paragraph"]';
+  const listMarker = /^(?:[•◦▪●○■]|\d+[.)])$/u;
   const measure = document.createElement('canvas').getContext('2d');
   const results = new Map();
   const { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted,
@@ -29,7 +30,16 @@
       const value = rect.getAttribute('aria-label');
       const box = rect.getBoundingClientRect();
       if (!value || !box.width) continue;
-      const last = runs.at(-1)?.box;
+      let last = runs.at(-1)?.box;
+      // Docs can draw the list marker as a separate, non-selectable run.
+      // Require a gutter on the same line so typed symbols stay in the text.
+      if (runs.length === 1 && listMarker.test(text.trim()) &&
+          Math.abs(box.top - last.top) < last.height / 2 &&
+          Math.max(box.left - last.right, last.left - box.right) > last.height / 3) {
+        runs.pop();
+        text = '';
+        last = undefined;
+      }
       if (last && (box.top > last.top + last.height / 2 || box.left > last.right + 2)
           && !/[\s-]$/u.test(text) && !/^\s/u.test(value)) text += ' ';
       runs.push({ rect, box, value, start: text.length });
@@ -192,7 +202,7 @@
   // that are absent from the canvas. Only normalize for finding a paragraph.
   function selectionKey(text) {
     return text.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()
-      .replace(/^(?:[•◦▪●]|\d+[.)])\s+/u, '').replace(/\s+/gu, ' ');
+      .replace(/^\S+\s+/u, prefix => listMarker.test(prefix.trim()) ? '' : prefix).replace(/\s+/gu, ' ');
   }
 
   function checkCurrent() {
