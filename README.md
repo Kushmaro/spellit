@@ -22,13 +22,22 @@ Live checking defaults to on once you connect a key. The panel can stay closed. 
 - **Compatibility** depends on the text annotations and editor events provided by the desktop Docs canvas. Complex layouts, mixed text directions, line wrapping and changes to Docs can interfere with positioning. Spellit checks the selected words before pasting, then waits up to 3.5 seconds for the expected paragraph to appear. Only a matching paragraph confirms an inline fix. If Spellit offers **Copy fix**, check the document before pasting to avoid repeating an edit.
 - **Formatting** can change in a replaced span because Spellit inserts plain text. Review edits involving links or mixed formatting.
 
+## Customize Spellit
+
+Open **Settings** in the side panel. Preferences save automatically in this Chrome profile. Changing a writing preference clears old inline results in open tabs. Type or press **⌘S** to check again. A review already open in the panel keeps its existing suggestions until you run a new check.
+
+- **Websites** enables Google Docs and Gmail independently. Turning a site off disables automatic checks, underlines and Spellit shortcuts there. You can still import a selection manually. To pause only automatic checks, use **Check as I type**.
+- **Suggestion types** lets you choose spelling, grammar, punctuation and clarity. All four start enabled. Keep at least one selected.
+- **Writing preferences** offers **Keep my style** (the default), **Casual**, **Professional**, **Technical** and **Academic**. **Correction sensitivity** ranges from **Essential fixes only**, through **Balanced** (the default), to **Thorough**. Both settings guide the model within your enabled suggestion types.
+- **Personal dictionary** protects words and phrases such as names and technical terms. Add a term with **Enter** or **Add**, and use **×** to remove it. Matching ignores capitalization. Spellit filters corrections locally without sending your dictionary to OpenAI. Terms in the text you check are still part of that text.
+
 ## Check one paragraph with ⌘S
 
 Select text within one paragraph or place your cursor in it, then press **⌘S**. Spellit checks the paragraph immediately, even when automatic checking is off. If the paragraph already has suggestions, the shortcut shows them again without a new request. If Spellit cannot identify a single paragraph, select the full paragraph and try again. For multiple paragraphs or more than 4,000 UTF-16 units, use the side panel.
 
 With a correction open, press **⌘S** to accept it or **⌘D** to dismiss it. Both work after hovering or clicking and use no additional tokens. **Esc** closes the popup without dismissing the suggestion.
 
-With a key connected, ⌘S replaces Save in the Google Docs editor and Gmail message body. When no correction is open, ⌘D keeps its usual browser behavior. Each new check counts toward the usage shown in the panel.
+With a key connected, ⌘S replaces Save in enabled Google Docs editors and Gmail message bodies. When no correction is open, ⌘D keeps its usual browser behavior. Each new check counts toward the usage shown in the panel.
 
 ## Check a passage manually
 

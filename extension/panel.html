@@ -23,7 +23,7 @@
   <main>
     <section id="compose">
       <label class="row live" for="live">
-        <span>Check as I type in Docs and Gmail</span>
+        <span id="liveLabel">Check as I type in Docs and Gmail</span>
         <input id="live" class="push" type="checkbox" role="switch" checked>
       </label>
       <p class="note" id="liveInfo"></p>
@@ -84,10 +84,68 @@
     </div>
     <label class="setting live" for="settingsLive">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15zM13 20h8"/></svg>
-      <span>Check as I type<small>Google Docs and Gmail</small></span>
+      <span>Check as I type<small id="liveStatus">Automatic checks</small></span>
       <input id="settingsLive" class="push" type="checkbox" role="switch">
     </label>
-    <details id="openai">
+    <details id="websites" name="settings">
+      <summary class="setting">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        <span>Websites<small id="siteStatus"></small></span>
+      </summary>
+      <div class="options">
+        <label class="row live">Google Docs<input id="docs" class="push" type="checkbox" role="switch"></label>
+        <label class="row live">Gmail<input id="gmail" class="push" type="checkbox" role="switch"></label>
+      </div>
+      <p class="note">Turn off a site to disable inline checks and shortcuts there. You can still check a selection in the panel.</p>
+    </details>
+    <details id="suggestionTypes" name="settings">
+      <summary class="setting">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 4-5m-6 13 2 2 4-5M13 6h8m-8 10h8"/></svg>
+        <span>Suggestion types<small id="typeStatus"></small></span>
+      </summary>
+      <div class="options">
+        <label class="row live">Spelling<input class="push" type="checkbox" role="switch" value="Spelling"></label>
+        <label class="row live">Grammar<input class="push" type="checkbox" role="switch" value="Grammar"></label>
+        <label class="row live">Punctuation<input class="push" type="checkbox" role="switch" value="Punctuation"></label>
+        <label class="row live">Clarity<input class="push" type="checkbox" role="switch" value="Clarity"></label>
+      </div>
+      <p class="note">Keep at least one type on. Changes apply to your next check.</p>
+    </details>
+    <details id="writing" name="settings">
+      <summary class="setting">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+        <span>Writing preferences<small id="writingStatus"></small></span>
+      </summary>
+      <label for="style">Writing style</label>
+      <select id="style">
+        <option value="Original">Keep my style</option>
+        <option>Casual</option>
+        <option>Professional</option>
+        <option>Technical</option>
+        <option>Academic</option>
+      </select>
+      <label for="sensitivity">Correction sensitivity</label>
+      <select id="sensitivity">
+        <option value="Essential">Essential fixes only</option>
+        <option>Balanced</option>
+        <option>Thorough</option>
+      </select>
+      <p class="note" id="sensitivityInfo"></p>
+    </details>
+    <details id="dictionary" name="settings">
+      <summary class="setting">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/></svg>
+        <span>Personal dictionary<small id="wordStatus"></small></span>
+      </summary>
+      <form class="row" id="addTerm">
+        <input id="term" placeholder="Word or phrase" aria-label="Word or phrase" autocomplete="off" required>
+        <button class="accept">Add</button>
+      </form>
+      <p class="note" id="termInfo" role="status"></p>
+      <ul id="terms"></ul>
+      <p class="note">Stored in this Chrome profile. Spellit ignores changes to these terms regardless of capitalization.</p>
+    </details>
+    <details id="openai" name="settings">
       <summary class="setting">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="5"/><path d="M12 12 21 3m-2 2 2 2m-5 1 2 2"/></svg>
         <span>OpenAI API key<small id="keyStatus"></small></span>
@@ -103,7 +161,7 @@
         <button type="button" class="quiet wide" id="forget" hidden>Forget key</button>
       </form>
     </details>
-    <details id="diagnostics">
+    <details id="diagnostics" name="settings">
       <summary class="setting">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
         <span>Google Docs diagnostics<small>View, copy or clear local logs</small></span>

@@ -110,7 +110,7 @@ async function run() {
     // two compose windows contain the same selected text.
     await select('#response');
     await panel.click('#import');
-    await panel.getByText('Gmail', { exact: true }).waitFor();
+    await panel.locator('#origin').filter({ hasText: /^Gmail$/ }).waitFor();
     assert.equal(await panel.inputValue('#draft'), 'We go hom');
     const source = await panel.evaluate(async () => (await import('./docs.js')).readSelection());
     await page.evaluate(() => { document.getElementById('line').textContent = 'We go hom'; });
@@ -180,6 +180,23 @@ async function run() {
     await page.evaluate(() => document.getElementById('reply').remove());
     await page.waitForTimeout(1300);
     assert.equal((await inputs()).length, 5);
+    await sw.evaluate(() => chrome.storage.local.set({ gmail: false }));
+    await page.waitForTimeout(150);
+    await select('#line');
+    await page.keyboard.type('We go hom');
+    await page.keyboard.press('Meta+s');
+    await page.waitForTimeout(1400);
+    assert.equal((await inputs()).length, 5);
+    await sw.evaluate(() => chrome.storage.local.set({ gmail: true, docs: false, dictionary: ['hom'] }));
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Meta+s');
+    await marks.first().waitFor();
+    assert.deepEqual(await marks.evaluateAll(nodes => nodes.map(n => n.ariaLabel)), ['Grammar · go']);
+    await sw.evaluate(() => chrome.storage.local.set({ types: ['Spelling'], dictionary: [] }));
+    await marks.first().waitFor({ state: 'detached' });
+    await page.keyboard.press('Meta+s');
+    await marks.first().waitFor();
+    assert.deepEqual(await marks.evaluateAll(nodes => nodes.map(n => n.ariaLabel)), ['Spelling · hom']);
     assert.deepEqual(errors, []);
     console.log('Gmail live checks, exclusions, formatting, undo, usage, draft isolation and stale results passed.');
   } finally { await b.close(); }

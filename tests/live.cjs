@@ -233,11 +233,22 @@ async function run() {
     await lines.first().waitFor();
     assert.equal((await inputs()).at(-1), 'She goes hom goes go now');
     assert.equal(await doc.evaluate(() => window.saved), undefined);
-    await sw.evaluate(() => chrome.storage.local.remove('account'));
+    await sw.evaluate(() => chrome.storage.local.set({ docs: false }));
     await lines.first().waitFor({ state: 'detached' });
     await doc.keyboard.press('Meta+s');
     assert.equal(await doc.evaluate(() => window.saved), true);
     assert.equal((await inputs()).length, 5);
+    await doc.evaluate(() => { delete window.saved; });
+    await sw.evaluate(() => chrome.storage.local.set({ docs: true, gmail: false }));
+    await doc.waitForTimeout(150);
+    await doc.keyboard.press('Meta+s');
+    await lines.first().waitFor();
+    assert.equal(await doc.evaluate(() => window.saved), undefined);
+    await sw.evaluate(() => chrome.storage.local.remove('account'));
+    await lines.first().waitFor({ state: 'detached' });
+    await doc.keyboard.press('Meta+s');
+    assert.equal(await doc.evaluate(() => window.saved), true);
+    assert.equal((await inputs()).length, 6);
 
     // Cancellation and canvas updates are independent of whether Docs edited the text.
     await sw.evaluate(() => chrome.storage.local.set({ account: 'test-account', live: true }));

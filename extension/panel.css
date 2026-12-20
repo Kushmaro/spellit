@@ -19,6 +19,7 @@ header, .row, button { display: flex; align-items: center; gap: 9px }
 .live input:checked { background: var(--accent) }
 .live input:checked::after { transform: translateX(15px) }
 .live input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.live input:disabled { opacity: .5; cursor: default }
 #liveInfo { margin: 6px 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line) }
 header {
   background: white;
@@ -110,7 +111,7 @@ dialog { width: min(390px, 94vw); border: none; border-radius: 14px; padding: 20
 dialog::backdrop { background: #1c1c364d }
 dialog p { margin: 10px 0 14px }
 dialog a, label { font-size: 13px; font-weight: 600 }
-dialog > .row { margin-bottom: 8px }
+dialog > .row { position: sticky; top: -20px; z-index: 1; background: white; margin-top: -20px; padding: 14px 0 8px }
 .setting { display: flex; align-items: center; gap: 12px; padding: 15px 0; border-top: 1px solid var(--line);
   font-size: 14px; font-weight: 600; cursor: pointer; list-style: none }
 .setting svg { color: var(--accent); flex: none }
@@ -119,7 +120,18 @@ summary.setting::after { content: ''; width: 7px; height: 7px; flex: none; margi
   border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg) }
 details[open] summary::after { transform: rotate(45deg) }
 summary:hover, summary:focus-visible { color: var(--accent) }
-dialog details { font-size: 13px }
+dialog details { font-size: 13px; scroll-margin-top: 56px }
+dialog .options { display: grid; gap: 13px; padding: 4px 0 4px 30px }
+dialog .options label { font-size: 13px; font-weight: 500 }
+dialog select { display: block; width: 100%; margin: 4px 0 12px; border: 1px solid #c9c9d6;
+  border-radius: 8px; padding: 9px; font: inherit; background: white; color: var(--ink) }
+dialog select:focus-visible { outline: 2px solid var(--accent) }
+#term { min-width: 0; margin: 0; padding: 9px }
+#addTerm button { padding: 10px 15px }
+#termInfo:empty, #terms:empty { display: none }
+#terms { list-style: none; padding: 0; max-height: 24vh; overflow-y: auto; margin: 10px 0 }
+#terms li { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--line) }
+#terms button { flex: none; font-size: 18px }
 dialog details > p.note, #connect > p:first-child { margin-top: 0 }
 #connect { padding-bottom: 14px }
 #diagnostics:not([open]) summary { padding-bottom: 0 }

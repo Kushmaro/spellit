@@ -140,7 +140,10 @@ function createSpellitOverlay(apply, redraw) {
   }
 
   // A shortcut and a scheduled live check can overlap. Share the API call.
-  const pending = new Map();
+  let pending = new Map();
+  chrome.runtime.onMessage.addListener(message => {
+    if (message.type === 'live') pending = new Map();
+  });
   async function proofread(text, manual, results) {
     const cached = results.get(text);
     if (manual && cached?.length) {
@@ -153,11 +156,13 @@ function createSpellitOverlay(apply, redraw) {
     if (!input.trim()) return { edits: prefix.edits };
     if (manual) notice('Checking paragraph…');
     const progress = popup.firstChild;
-    if (!pending.has(input)) {
-      pending.set(input, chrome.runtime.sendMessage({ type: 'proofread', text: input, manual })
-        .catch(() => null).finally(() => pending.delete(input)));
+    const requests = pending;
+    if (!requests.has(input)) {
+      requests.set(input, chrome.runtime.sendMessage({ type: 'proofread', text: input, manual })
+        .catch(() => null).finally(() => requests.delete(input)));
     }
-    let reply = await pending.get(input);
+    let reply = await requests.get(input);
+    if (requests !== pending) return;
     if (prefix.length && reply?.edits) {
       const shifted = reply.edits.map(edit => ({ ...edit, start: edit.start + prefix.length, end: edit.end + prefix.length }));
       reply = { ...reply, edits: [...prefix.edits, ...shifted] };
