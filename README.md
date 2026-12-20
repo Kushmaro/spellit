@@ -91,3 +91,7 @@ node tests/reload.cjs
 ```
 
 The browser tests load the extension in a temporary Chromium profile with simulated Docs, Gmail and OpenAI responses. The native and migration tests use disposable entries in your login Keychain. They need no real key. Before relying on automatic edits, test in a disposable document or unsent draft with your own key.
+
+## License
+
+Spellit is licensed under the [MIT License](LICENSE).
