@@ -101,6 +101,53 @@ test('sends bounded Luna requests with storage disabled and offsets later result
   assert.deepEqual(result.edits.map(e => e.start), [0, first.length]);
 });
 
+test('preferences constrain every request and filter disabled edits before overlap checks', async t => {
+  const bodies = [];
+  t.mock.method(chrome.runtime, 'sendNativeMessage', async (_, { body }) => {
+    bodies.push(body);
+    return success([edit('teh', 'that'), { ...edit('teh', 'the'), category: 'Spelling' }]);
+  });
+  const prefs = { types: ['Spelling'], style: 'Technical', sensitivity: 'Essential', dictionary: ['PrivateName'] };
+  const review = await checkWriting('teh ' + 'x'.repeat(3996) + 'teh', 'test-account',
+    new AbortController().signal, () => {}, prefs);
+  assert.equal(bodies.length, 2);
+  for (const body of bodies) {
+    assert.deepEqual(body.text.format.schema.properties.edits.items.properties.category.enum, ['Spelling']);
+    assert.match(body.instructions, /technical/i);
+    assert.match(body.instructions, /only clear errors/i);
+    assert.doesNotMatch(JSON.stringify(body), /PrivateName|grammar|punctuation|clarity/i);
+  }
+  assert.deepEqual(review.edits.map(e => e.replacement), ['the', 'the']);
+  assert.equal(review.skipped, 0);
+});
+
+test('suppresses new em dashes and double hyphens without blocking other corrections', async t => {
+  const suggestions = [
+    { ...edit('object - an', 'object—an'), category: 'Punctuation' },
+    { ...edit('object - an', 'object -- an'), category: 'Clarity' },
+    edit('object - an', 'object, an'),
+    edit('low cost', 'low-cost'),
+    edit('note—teh', 'note—the'),
+    edit('teh--end', 'the--end'),
+    edit('one—two three', 'one—two—three'), edit('x—y', 'x—extra—y')
+  ];
+  t.mock.method(chrome.runtime, 'sendNativeMessage', () => success(suggestions));
+  const result = await run('Durable object - an entry point. low cost. note—teh. teh--end. one—two three. x—y.');
+  assert.deepEqual(result.edits.map(e => e.replacement), ['object, an', 'low-cost', 'note—the', 'the--end']);
+  assert.equal(result.skipped, 0);
+});
+
+test('dictionary protects whole terms and phrases but allows neighboring edits', async t => {
+  t.mock.method(chrome.runtime, 'sendNativeMessage', () => success([
+    edit('use Spellit', 'use Spell it'), edit('Spellit go', 'Spellit goes'),
+    edit('C++', 'C'), edit('Leaf', 'Leave'), edit('Leafy', 'Leaves'), edit('hom', 'home')
+  ]));
+  const result = await checkWriting('use Spellit go C++ Blue Leaf and Leafy hom', 'test-account',
+    new AbortController().signal, () => {}, { dictionary: ['spellit', 'C++', 'blue leaf', 'hom'] });
+  assert.deepEqual(result.edits.map(e => e.replacement), ['Spellit goes', 'Leaves']);
+  assert.equal(result.skipped, 0);
+});
+
 test('empty, oversized and cancelled checks make no requests', async t => {
   const fetch = t.mock.method(chrome.runtime, 'sendNativeMessage', () => assert.fail());
   await assert.rejects(run(' '), /40,000/);

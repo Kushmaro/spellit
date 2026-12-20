@@ -39,6 +39,9 @@ async function run() {
     assert.match(account, /^[0-9a-f-]{36}$/);
     assert(await setup.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
     await setup.click('#settings');
+    await setup.getByRole('heading', { name: 'Settings' }).waitFor();
+    assert(await setup.isHidden('#key'));
+    await setup.click('#openai summary');
     await setup.fill('#key', 'sk-test-update');
     await setup.click('#save');
     await setup.getByText('Key saved in macOS Keychain.').waitFor();
@@ -46,6 +49,18 @@ async function run() {
     assert(await setup.evaluate(async () => !(await chrome.storage.sync.get('apiKey')).apiKey));
     await setup.uncheck('#live');
     await setup.getByText(/Automatic checks are off.*⌘S/).waitFor();
+    await setup.click('#settings');
+    await setup.click('#websites summary');
+    await setup.uncheck('#gmail');
+    await setup.click('#suggestionTypes summary');
+    await setup.uncheck('[value="Clarity"]');
+    await setup.click('#writing summary');
+    await setup.selectOption('#style', 'Technical');
+    await setup.selectOption('#sensitivity', 'Thorough');
+    await setup.click('#dictionary summary');
+    await setup.fill('#term', '  Spellit  ');
+    await setup.press('#term', 'Enter');
+    await setup.getByText('1 saved term').waitFor();
     await browser.close();
     browser = await launch();
     browser.setDefaultTimeout(5000);
@@ -77,6 +92,7 @@ async function run() {
       chrome.runtime.sendNativeMessage = (host, message) => {
         if (message.action !== 'proofread') return send(host, message);
         if (message.account !== account || message.body.input !== original || message.key) throw Error();
+        window.proofreading = message.body;
         window.calls++;
         const edits = [
           { original: 'write', replacement: 'writes', category: 'Grammar', reason: 'Use a singular verb with “she”.' },
@@ -99,10 +115,35 @@ async function run() {
     assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['0', '0', '$0.00']);
     assert.equal(await panel.isChecked('#live'), false);
     await panel.click('#settings');
+    assert.equal(await panel.isChecked('#settingsLive'), false);
+    assert.equal(await panel.textContent('#keyStatus'), 'Connected · GPT-6 Luna');
+    assert.equal(await panel.textContent('#siteStatus'), 'Google Docs');
+    assert.equal(await panel.textContent('#writingStatus'), 'Technical · Thorough');
+    assert.equal(await panel.textContent('#typeStatus'), 'Spelling, Grammar, Punctuation');
+    await screenshot('settings');
+    await panel.check('#settingsLive');
+    await panel.waitForFunction(() => document.querySelector('#live').checked);
+    await panel.click('#websites summary');
+    await panel.uncheck('#docs');
+    await panel.waitForFunction(() => document.querySelector('#live').disabled);
+    await panel.check('#docs');
+    await panel.click('#writing summary');
+    await screenshot('writing');
+    await panel.click('#dictionary summary');
+    await panel.fill('#term', 'spellit');
+    await panel.press('#term', 'Enter');
+    await panel.getByText('Already in your dictionary.').waitFor();
+    await panel.getByRole('button', { name: 'Remove Spellit' }).click();
+    await panel.getByText('Add names and technical terms').waitFor();
+    await panel.fill('#term', 'Reflex');
+    await panel.press('#term', 'Enter');
+    await panel.getByText('1 saved term').waitFor();
+    await screenshot('dictionary');
+    await panel.click('#openai summary');
     assert.equal(await panel.inputValue('#key'), '');
     await screenshot('connect');
     await panel.click('#close');
-    await panel.check('#live');
+    assert(await panel.isChecked('#live'));
     await screenshot('start');
     const docs = await browser.newPage();
     await docs.goto('https://docs.google.com/document/d/test/edit');
@@ -113,6 +154,12 @@ async function run() {
     assert.equal(await panel.evaluate(() => window.calls), 0);
     await panel.click('#check');
     await panel.waitForSelector('article');
+    const body = await panel.evaluate(() => window.proofreading);
+    assert.match(body.instructions, /technical/i);
+    assert.match(body.instructions, /subtle issues/i);
+    assert.doesNotMatch(JSON.stringify(body), /Reflex/);
+    assert.deepEqual(body.text.format.schema.properties.edits.items.properties.category.enum,
+      ['Spelling', 'Grammar', 'Punctuation']);
     await panel.getByText('1,234', { exact: true }).waitFor();
     assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['1,234', '178', '$0.000212']);
     assert.equal(await panel.evaluate(() => window.calls), 1);
@@ -153,6 +200,7 @@ async function run() {
     await panel.getByText('Copied with accepted changes.').waitFor();
     assert.equal(await panel.evaluate(() => window.copied), 'She writes very well. I think it is clear.');
     await panel.click('#settings');
+    await panel.click('#openai summary');
     await panel.click('#forget');
     await panel.getByText('Key removed.').waitFor();
     assert.equal(await panel.evaluate(async id => (await chrome.runtime.sendNativeMessage(
@@ -163,6 +211,10 @@ async function run() {
     const reopened = await browser.newPage();
     await reopened.goto(url);
     await reopened.getByText('Connect OpenAI', { exact: true }).waitFor({ timeout: 5000 });
+    await reopened.click('#check');
+    await reopened.waitForSelector('#key');
+    assert(await reopened.isChecked('#settingsLive'));
+    await reopened.click('#close');
     assert.deepEqual(await reopened.locator('#usage dd').allTextContents(), ['2,468', '356', '$0.000425']);
     assert(await reopened.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
     await reopened.evaluate(() => { navigator.clipboard.writeText = async value => { window.copied = value; }; });

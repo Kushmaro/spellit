@@ -1,4 +1,4 @@
-import { checkWriting, inlineEdit } from './checker.js';
+import { checkWriting, inlineEdit, preferences } from './checker.js';
 import { credential } from './keychain.js';
 import { recordDocsFix } from './diagnostics.js';
 
@@ -40,17 +40,23 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 
 async function liveSettings() {
   await storageReady;
-  const { account, live = true } = await chrome.storage.local.get(['account', 'live']);
-  return { account, enabled: !!account, live };
+  return chrome.storage.local.get({ ...preferences, account: null });
+}
+
+const site = url => url.startsWith(editors[0]) ? 'docs' : 'gmail';
+function editorSettings(url, settings) {
+  return { enabled: !!settings.account && settings[site(url)], live: settings.live };
 }
 
 chrome.storage.local.onChanged.addListener(async changes => {
-  if (!changes.live && !changes.account) return;
-  const { enabled, live } = await liveSettings();
+  const all = changes.live || changes.account || changes.types || changes.dictionary || changes.style || changes.sensitivity;
+  if (!all && !changes.docs && !changes.gmail) return;
+  const settings = await liveSettings();
   const tabs = await chrome.tabs.query({ url: editors.map(url => url + '*') });
   for (const tab of tabs) {
+    if (!tab.url || (!all && !changes[site(tab.url)])) continue;
     // A tab may still be loading.
-    chrome.tabs.sendMessage(tab.id, { type: 'live', enabled, live }).catch(() => {});
+    chrome.tabs.sendMessage(tab.id, { type: 'live', ...editorSettings(tab.url, settings) }).catch(() => {});
   }
 });
 
@@ -61,11 +67,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.type !== 'status' && message.type !== 'proofread') return;
-  liveSettings().then(async ({ account, enabled, live }) => {
+  liveSettings().then(async settings => {
+    const { enabled, live } = editorSettings(sender.url, settings);
     if (!enabled || message.type === 'status' || (!live && !message.manual)) return reply({ enabled, live });
     const text = message.text;
     if (typeof text !== 'string' || text.length > 4000) return reply({ edits: [] });
-    const { edits, skipped } = await checkWriting(text, account, new AbortController().signal, () => {});
+    const { edits, skipped } = await checkWriting(text, settings.account, new AbortController().signal, () => {}, settings);
     reply({ edits: edits.map(inlineEdit), skipped });
   }).catch(error => reply({ error: error.message }));
   return true;

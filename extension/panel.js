@@ -1,4 +1,4 @@
-import { checkWriting, LIMIT, revisedText } from './checker.js';
+import { checkWriting, LIMIT, preferences, revisedText } from './checker.js';
 import { readSelection, replaceSelection } from './docs.js';
 import { credential } from './keychain.js';
 import { formatCost } from './usage.js';
@@ -9,6 +9,7 @@ await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const $ = selector => document.querySelector(selector);
 const draft = $('#draft');
 const settings = $('dialog');
+const prefs = await chrome.storage.local.get(preferences);
 let source = null;
 let review = null;
 let request = null;
@@ -39,28 +40,108 @@ function updateDraft() {
   if (draft.value.length > LIMIT) feedback('Choose up to 40,000 characters for each check.', true);
 }
 
-function updateLive(live) {
-  $('#live').checked = live;
-  $('#liveInfo').textContent = !connected ? 'Connect OpenAI to check your writing.' : live
+function updateLive() {
+  const { docs, gmail, live } = prefs;
+  const sites = [docs && 'Google Docs', gmail && 'Gmail'].filter(Boolean).join(' and ');
+  $('#siteStatus').textContent = sites || 'Inline checks off';
+  $('#liveStatus').textContent = sites ? 'Automatic checks on enabled sites' : 'Enable a website below';
+  $('#liveLabel').textContent = sites ? 'Check as I type in ' + sites.replace('Google Docs', 'Docs') : 'Check as I type';
+  $('#live').disabled = $('#settingsLive').disabled = !sites;
+  $('#live').checked = $('#settingsLive').checked = !!sites && live;
+  $('#liveInfo').textContent = !connected ? 'Connect OpenAI to check your writing.'
+    : !sites ? 'Enable a website in Settings to use inline checks and shortcuts.' : live
     ? 'Edited text goes to OpenAI after a pause. Hover over a purple underline to review a fix. Press ⌘S to check now.'
-    : 'Automatic checks are off. Press ⌘S in Docs or Gmail to check a paragraph.';
+    : 'Automatic checks are off. Press ⌘S in ' + sites + ' to check a paragraph.';
 }
-$('#live').onchange = () => chrome.storage.local.set({ live: $('#live').checked });
+$('#live').onchange = $('#settingsLive').onchange = event => chrome.storage.local.set({ live: event.target.checked });
+
+const typeInputs = [...document.querySelectorAll('#suggestionTypes input')];
+function showPreferences() {
+  updateLive();
+  for (const id of ['docs', 'gmail']) $('#' + id).checked = prefs[id];
+  for (const input of typeInputs) {
+    input.checked = prefs.types.includes(input.value);
+    input.disabled = input.checked && prefs.types.length === 1;
+  }
+  $('#typeStatus').textContent = prefs.types.length === typeInputs.length ? 'All types' : prefs.types.join(', ');
+  $('#style').value = prefs.style;
+  $('#sensitivity').value = prefs.sensitivity;
+  $('#writingStatus').textContent = $('#style').selectedOptions[0].text + ' · ' + prefs.sensitivity;
+  $('#sensitivityInfo').textContent = {
+    Essential: 'Flag only clear mistakes and skip optional edits.',
+    Balanced: 'Catch mistakes and flag wording that gets in the way.',
+    Thorough: 'Include subtle issues and useful refinements.'
+  }[prefs.sensitivity];
+}
+
+function showDictionary() {
+  const count = prefs.dictionary.length;
+  $('#wordStatus').textContent = count ? count + (count === 1 ? ' saved term' : ' saved terms') : 'Add names and technical terms';
+  $('#terms').replaceChildren(...prefs.dictionary.map(term => {
+    const item = document.createElement('li');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'icon push';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Remove ' + term);
+    remove.onclick = () => {
+      $('#termInfo').textContent = '';
+      chrome.storage.local.set({ dictionary: prefs.dictionary.filter(word => word !== term) });
+    };
+    item.append(term, remove);
+    return item;
+  }));
+}
+$('#websites').onchange = ({ target }) => chrome.storage.local.set({ [target.id]: target.checked });
+$('#writing').onchange = ({ target }) => chrome.storage.local.set({ [target.id]: target.value });
+$('#suggestionTypes').onchange = () => {
+  const types = typeInputs.filter(input => input.checked).map(input => input.value);
+  if (!types.length) return showPreferences();
+  chrome.storage.local.set({ types });
+};
+$('#addTerm').onsubmit = async event => {
+  event.preventDefault();
+  const term = $('#term').value.trim().normalize();
+  if (!term) return $('#term').focus();
+  if (prefs.dictionary.some(word => word.toLowerCase() === term.toLowerCase())) {
+    $('#termInfo').textContent = 'Already in your dictionary.';
+    return;
+  }
+  await chrome.storage.local.set({ dictionary: [...prefs.dictionary, term].sort((a, b) => a.localeCompare(b)) });
+  $('#term').value = '';
+  $('#termInfo').textContent = '';
+  $('#term').focus();
+};
+$('#term').oninput = () => { $('#termInfo').textContent = ''; };
 
 function setConnected(value) {
   connected = value;
+  $('#keyStatus').textContent = value ? 'Connected · GPT-6 Luna' : 'Not connected';
   $('#forget').hidden = !value;
   $('#save').textContent = value ? 'Update key' : 'Save key';
   $('#keyInfo').textContent = value
     ? 'Saved in macOS Keychain. Enter a new key to replace it.'
     : 'Save your key in macOS Keychain. Spellit uses a local helper to contact OpenAI.';
-  updateLive($('#live').checked);
+  updateLive();
   updateDraft();
 }
 
-$('#settings').onclick = () => settings.showModal();
+function openSettings(connect = false) {
+  for (const section of settings.querySelectorAll('details')) section.open = false;
+  $('#openai').open = connect || !$('#keyError').hidden;
+  settings.showModal();
+  settings.scrollTop = 0;
+  if (connect) $('#key').focus();
+}
+$('#settings').onclick = () => openSettings();
+settings.addEventListener('toggle', event => {
+  const section = event.target;
+  if (section.matches('details[open]')) section.scrollIntoView({ block: 'nearest' });
+}, true);
 $('#close').onclick = () => settings.close();
-settings.onclose = () => { $('#key').value = ''; };
+settings.onclose = () => {
+  $('#key').value = $('#term').value = $('#termInfo').textContent = '';
+};
 async function updateKey(action) {
   $('#keyError').hidden = true;
   $('#save').disabled = $('#forget').disabled = true;
@@ -123,11 +204,17 @@ chrome.storage.local.onChanged.addListener(changes => {
   if (changes.diagnostics && $('#diagnostics').open) showDiagnostics(changes.diagnostics.newValue);
   if (changes.usage) showUsage(changes.usage.newValue);
   if (changes.account) setConnected(!!changes.account.newValue);
-  if (changes.live) updateLive(changes.live.newValue);
+  const keys = Object.keys(preferences).filter(key => changes[key]);
+  if (keys.length) {
+    for (const key of keys) prefs[key] = changes[key].newValue ?? preferences[key];
+    showPreferences();
+    if (changes.dictionary) showDictionary();
+  }
 });
-const stored = await chrome.storage.local.get(['live', 'usage']);
+const stored = await chrome.storage.local.get('usage');
 showUsage(stored.usage);
-updateLive(stored.live ?? true);
+showPreferences();
+showDictionary();
 await updateKey('status');
 
 draft.oninput = () => {
@@ -154,16 +241,16 @@ $('#import').onclick = async () => {
 };
 
 $('#check').onclick = async () => {
-  if (!connected) return settings.showModal();
+  if (!connected) return openSettings(true);
   request = new AbortController();
   feedback();
   updateDraft();
   try {
     const { account } = await chrome.storage.local.get('account');
-    if (!account) return settings.showModal();
+    if (!account) return openSettings(true);
     review = await checkWriting(draft.value, account, request.signal, (part, total) => {
       if (total > 1) $('#action').textContent = 'Checking ' + part + ' of ' + total + '…';
-    });
+    }, prefs);
     history = [];
     $('#compose').hidden = true;
     $('#review').hidden = false;
