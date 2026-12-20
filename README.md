@@ -1,6 +1,12 @@
 # Spellit
 
-Spellit checks spelling, grammar, punctuation and sentence clarity as you type in Google Docs and Gmail drafts. Hover over a purple underline to preview the corrected sentence, then **Accept** or **Dismiss**. The Chrome side panel also checks selected or pasted text. Both modes use your OpenAI API key with [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna).
+**Chrome for macOS** · [Install](#install-or-update) · [Screenshots](#inside-the-side-panel) · [Privacy and cost](#privacy-and-cost) · [MIT License](LICENSE)
+
+Spellit checks spelling, grammar, punctuation and clarity as you write in **Google Docs** and **Gmail**. Hover over a purple underline to see the corrected sentence. Click **Accept** or press **⌘S** to apply it. Press **⌘D** to dismiss it.
+
+![Spellit underlines “look” in a draft, previews “The new design looks great on mobile.” and applies the correction.](docs/images/spellit.gif)
+
+Spellit uses your own OpenAI API key with [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). The key stays in macOS Keychain. With live checking on, Spellit sends edited paragraphs to OpenAI after a typing pause.
 
 ## Install or update
 
@@ -21,6 +27,18 @@ Live checking defaults to on once you connect a key. The panel can stay closed. 
 - **Gmail** checks the message body in desktop compose windows and replies. It skips recipients, subjects, inbox messages, block quotes and Gmail-marked signatures and reply history. Unmarked text you paste or edit can be included. Underlines appear over the active draft and stay out of the email. Spellit never clicks Send.
 - **Compatibility** depends on the text annotations and editor events provided by the desktop Docs canvas. Complex layouts, mixed text directions, line wrapping and changes to Docs can interfere with positioning. Spellit checks the selected words before pasting, then waits up to 3.5 seconds for the expected paragraph to appear. Only a matching paragraph confirms an inline fix. If Spellit offers **Copy fix**, check the document before pasting to avoid repeating an edit.
 - **Formatting** can change in a replaced span because Spellit inserts plain text. Review edits involving links or mixed formatting.
+
+## Inside the side panel
+
+Review a selection or paste a passage to check it. The panel shows each suggested change, the reason for it, and your cumulative token usage and estimated cost. Open **Settings** to choose which suggestions you want.
+
+<p align="center">
+  <img src="docs/images/review.png" width="46%" alt="A passage with grammar and spelling suggestions, token counts and estimated cost">
+  &nbsp;
+  <img src="docs/images/settings.png" width="46%" alt="Spellit settings with Professional writing style and Balanced correction sensitivity selected">
+</p>
+
+*The demo uses a simulated Gmail draft. All three captures show the extension with sample text and simulated OpenAI responses and usage.*
 
 ## Customize Spellit
 
