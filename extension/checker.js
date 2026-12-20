@@ -31,6 +31,7 @@ const instructions = ({ types, style, sensitivity }) => `You are a careful proof
 Check only ${types.map(type => checks[type]).join(', ')}.
 ${styles[style]} ${sensitivities[sensitivity]}
 Preserve the writer's meaning, tone, language, dialect, names and formatting. Do not translate. Leave code and URLs alone.
+Never introduce em dashes (—) or double hyphens (--).
 Return independent edits in reading order, with no overlapping spans. Return an empty list for correct text.
 For each edit, quote the shortest exact original substring that occurs ONLY ONCE in the input, including a few surrounding words if needed. Include those words unchanged in the replacement.
 For an insertion or deletion, include an adjacent word in both strings. Never span a line break.
@@ -160,6 +161,18 @@ export function revisedText(text, edits) {
   return result + text.slice(cursor);
 }
 
+// A dash in unchanged context is fine. Check the entire dash run so an
+// existing single hyphen cannot hide a new double hyphen.
+function addsDash({ original, replacement }) {
+  let prefix = 0;
+  for (const match of replacement.matchAll(/—+|-{2,}/g)) {
+    const end = match.index + match[0].length;
+    if (original.startsWith(replacement.slice(0, end))) prefix = end;
+    else return !original.slice(prefix).endsWith(replacement.slice(match.index));
+  }
+  return false;
+}
+
 async function requestEdits(input, account, signal, settings) {
   const request = native({
     action: 'proofread', account,
@@ -190,7 +203,7 @@ async function requestEdits(input, account, signal, settings) {
   const content = data.output.filter(item => item.type === 'message').flatMap(item => item.content);
   const output = content.find(part => part.type === 'output_text');
   if (!output) throw new Error('OpenAI couldn’t review this passage. Try a different selection.');
-  return JSON.parse(output.text).edits.filter(edit => settings.types.includes(edit.category));
+  return JSON.parse(output.text).edits.filter(edit => settings.types.includes(edit.category) && !addsDash(edit));
 }
 
 export async function checkWriting(text, account, signal, progress, options = {}) {

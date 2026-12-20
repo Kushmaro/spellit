@@ -121,6 +121,22 @@ test('preferences constrain every request and filter disabled edits before overl
   assert.equal(review.skipped, 0);
 });
 
+test('suppresses new em dashes and double hyphens without blocking other corrections', async t => {
+  const suggestions = [
+    { ...edit('object - an', 'object—an'), category: 'Punctuation' },
+    { ...edit('object - an', 'object -- an'), category: 'Clarity' },
+    edit('object - an', 'object, an'),
+    edit('low cost', 'low-cost'),
+    edit('note—teh', 'note—the'),
+    edit('teh--end', 'the--end'),
+    edit('one—two three', 'one—two—three'), edit('x—y', 'x—extra—y')
+  ];
+  t.mock.method(chrome.runtime, 'sendNativeMessage', () => success(suggestions));
+  const result = await run('Durable object - an entry point. low cost. note—teh. teh--end. one—two three. x—y.');
+  assert.deepEqual(result.edits.map(e => e.replacement), ['object, an', 'low-cost', 'note—the', 'the--end']);
+  assert.equal(result.skipped, 0);
+});
+
 test('dictionary protects whole terms and phrases but allows neighboring edits', async t => {
   t.mock.method(chrome.runtime, 'sendNativeMessage', () => success([
     edit('use Spellit', 'use Spell it'), edit('Spellit go', 'Spellit goes'),
