@@ -39,6 +39,9 @@ async function run() {
     assert.match(account, /^[0-9a-f-]{36}$/);
     assert(await setup.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
     await setup.click('#settings');
+    await setup.getByRole('heading', { name: 'Settings' }).waitFor();
+    assert(await setup.isHidden('#key'));
+    await setup.click('#openai summary');
     await setup.fill('#key', 'sk-test-update');
     await setup.click('#save');
     await setup.getByText('Key saved in macOS Keychain.').waitFor();
@@ -99,10 +102,16 @@ async function run() {
     assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['0', '0', '$0.00']);
     assert.equal(await panel.isChecked('#live'), false);
     await panel.click('#settings');
+    assert.equal(await panel.isChecked('#settingsLive'), false);
+    assert.equal(await panel.textContent('#keyStatus'), 'Connected · GPT-6 Luna');
+    await screenshot('settings');
+    await panel.check('#settingsLive');
+    await panel.waitForFunction(() => document.querySelector('#live').checked);
+    await panel.click('#openai summary');
     assert.equal(await panel.inputValue('#key'), '');
     await screenshot('connect');
     await panel.click('#close');
-    await panel.check('#live');
+    assert(await panel.isChecked('#live'));
     await screenshot('start');
     const docs = await browser.newPage();
     await docs.goto('https://docs.google.com/document/d/test/edit');
@@ -153,6 +162,7 @@ async function run() {
     await panel.getByText('Copied with accepted changes.').waitFor();
     assert.equal(await panel.evaluate(() => window.copied), 'She writes very well. I think it is clear.');
     await panel.click('#settings');
+    await panel.click('#openai summary');
     await panel.click('#forget');
     await panel.getByText('Key removed.').waitFor();
     assert.equal(await panel.evaluate(async id => (await chrome.runtime.sendNativeMessage(
@@ -163,6 +173,10 @@ async function run() {
     const reopened = await browser.newPage();
     await reopened.goto(url);
     await reopened.getByText('Connect OpenAI', { exact: true }).waitFor({ timeout: 5000 });
+    await reopened.click('#check');
+    await reopened.waitForSelector('#key');
+    assert(await reopened.isChecked('#settingsLive'));
+    await reopened.click('#close');
     assert.deepEqual(await reopened.locator('#usage dd').allTextContents(), ['2,468', '356', '$0.000425']);
     assert(await reopened.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
     await reopened.evaluate(() => { navigator.clipboard.writeText = async value => { window.copied = value; }; });

@@ -40,15 +40,16 @@ function updateDraft() {
 }
 
 function updateLive(live) {
-  $('#live').checked = live;
+  $('#live').checked = $('#settingsLive').checked = live;
   $('#liveInfo').textContent = !connected ? 'Connect OpenAI to check your writing.' : live
     ? 'Edited text goes to OpenAI after a pause. Hover over a purple underline to review a fix. Press ⌘S to check now.'
     : 'Automatic checks are off. Press ⌘S in Docs or Gmail to check a paragraph.';
 }
-$('#live').onchange = () => chrome.storage.local.set({ live: $('#live').checked });
+$('#live').onchange = $('#settingsLive').onchange = event => chrome.storage.local.set({ live: event.target.checked });
 
 function setConnected(value) {
   connected = value;
+  $('#keyStatus').textContent = value ? 'Connected · GPT-6 Luna' : 'Not connected';
   $('#forget').hidden = !value;
   $('#save').textContent = value ? 'Update key' : 'Save key';
   $('#keyInfo').textContent = value
@@ -58,7 +59,13 @@ function setConnected(value) {
   updateDraft();
 }
 
-$('#settings').onclick = () => settings.showModal();
+function openSettings(connect = false) {
+  $('#openai').open = connect || !$('#keyError').hidden;
+  $('#diagnostics').open = false;
+  settings.showModal();
+  if (connect) $('#key').focus();
+}
+$('#settings').onclick = () => openSettings();
 $('#close').onclick = () => settings.close();
 settings.onclose = () => { $('#key').value = ''; };
 async function updateKey(action) {
@@ -154,13 +161,13 @@ $('#import').onclick = async () => {
 };
 
 $('#check').onclick = async () => {
-  if (!connected) return settings.showModal();
+  if (!connected) return openSettings(true);
   request = new AbortController();
   feedback();
   updateDraft();
   try {
     const { account } = await chrome.storage.local.get('account');
-    if (!account) return settings.showModal();
+    if (!account) return openSettings(true);
     review = await checkWriting(draft.value, account, request.signal, (part, total) => {
       if (total > 1) $('#action').textContent = 'Checking ' + part + ' of ' + total + '…';
     });

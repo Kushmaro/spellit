@@ -76,24 +76,38 @@
     </div>
   </main>
   <dialog aria-labelledby="dialogTitle">
-    <form id="connect">
-      <div class="row">
-        <h2 id="dialogTitle">OpenAI settings</h2>
-        <button class="push icon" type="button" id="close" aria-label="Close settings">
-          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
-        </button>
-      </div>
-      <p>Spellit sends text to GPT-6 Luna for each check. With live checking on, this includes paragraphs you edit in Google Docs and Gmail drafts, even when this panel is closed. Your OpenAI account pays for usage.</p>
-      <label for="key">OpenAI API key</label>
-      <input type="password" id="key" placeholder="sk-…" autocomplete="off" required pattern="\S+" title="Enter your key without spaces">
-      <p class="note" id="keyInfo">Save your key in macOS Keychain. Spellit uses a local helper to contact OpenAI.</p>
-      <p id="keyError" role="alert" hidden></p>
-      <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get an API key ↗</a>
-      <button id="save" class="primary wide">Save key</button>
-      <button type="button" class="quiet wide" id="forget" hidden>Forget key</button>
-    </form>
+    <div class="row">
+      <h2 id="dialogTitle">Settings</h2>
+      <button class="push icon" type="button" id="close" aria-label="Close settings">
+        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </div>
+    <label class="setting live" for="settingsLive">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15zM13 20h8"/></svg>
+      <span>Check as I type<small>Google Docs and Gmail</small></span>
+      <input id="settingsLive" class="push" type="checkbox" role="switch">
+    </label>
+    <details id="openai">
+      <summary class="setting">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="5"/><path d="M12 12 21 3m-2 2 2 2m-5 1 2 2"/></svg>
+        <span>OpenAI API key<small id="keyStatus"></small></span>
+      </summary>
+      <form id="connect">
+        <p>Spellit sends text to GPT-6 Luna for each check. With live checking on, this includes paragraphs you edit in Google Docs and Gmail drafts, even when this panel is closed. Your OpenAI account pays for usage.</p>
+        <label for="key">OpenAI API key</label>
+        <input type="password" id="key" placeholder="sk-…" autocomplete="off" required pattern="\S+" title="Enter your key without spaces">
+        <p class="note" id="keyInfo">Save your key in macOS Keychain. Spellit uses a local helper to contact OpenAI.</p>
+        <p id="keyError" role="alert" hidden></p>
+        <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get an API key ↗</a>
+        <button id="save" class="primary wide">Save key</button>
+        <button type="button" class="quiet wide" id="forget" hidden>Forget key</button>
+      </form>
+    </details>
     <details id="diagnostics">
-      <summary>Google Docs diagnostics</summary>
+      <summary class="setting">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+        <span>Google Docs diagnostics<small>View, copy or clear local logs</small></span>
+      </summary>
       <p class="note">The last 500 fixes attempted in this Chrome profile stay on this device. Logs exclude your writing, document links and API key.</p>
       <pre id="fixLog" tabindex="0" aria-label="Recent fixes, newest first"></pre>
       <div class="row">

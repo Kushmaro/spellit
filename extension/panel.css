@@ -14,11 +14,11 @@
 body { margin: 0; font-size: 14px }
 header, .row, button { display: flex; align-items: center; gap: 9px }
 .live { cursor: pointer; font-size: 14px }
-#live { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; margin-top: 0; border: 0; border-radius: 20px; background: #858596; cursor: pointer }
-#live::after { content: ''; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; transition: transform .15s }
-#live:checked { background: var(--accent) }
-#live:checked::after { transform: translateX(15px) }
-#live:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.live input { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; margin-top: 0; border: 0; border-radius: 20px; background: #858596; cursor: pointer }
+.live input::after { content: ''; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; transition: transform .15s }
+.live input:checked { background: var(--accent) }
+.live input:checked::after { transform: translateX(15px) }
+.live input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
 #liveInfo { margin: 6px 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line) }
 header {
   background: white;
@@ -110,8 +110,19 @@ dialog { width: min(390px, 94vw); border: none; border-radius: 14px; padding: 20
 dialog::backdrop { background: #1c1c364d }
 dialog p { margin: 10px 0 14px }
 dialog a, label { font-size: 13px; font-weight: 600 }
-#diagnostics { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; font-size: 13px }
-#diagnostics summary { cursor: pointer; font-weight: 600 }
+dialog > .row { margin-bottom: 8px }
+.setting { display: flex; align-items: center; gap: 12px; padding: 15px 0; border-top: 1px solid var(--line);
+  font-size: 14px; font-weight: 600; cursor: pointer; list-style: none }
+.setting svg { color: var(--accent); flex: none }
+.setting small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400 }
+summary.setting::after { content: ''; width: 7px; height: 7px; flex: none; margin: 0 5px 0 auto;
+  border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg) }
+details[open] summary::after { transform: rotate(45deg) }
+summary:hover, summary:focus-visible { color: var(--accent) }
+dialog details { font-size: 13px }
+dialog details > p.note, #connect > p:first-child { margin-top: 0 }
+#connect { padding-bottom: 14px }
+#diagnostics:not([open]) summary { padding-bottom: 0 }
 #fixLog { background: #f9f9fc; padding: 10px; border-radius: 8px; max-height: 25vh; overflow: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; margin: 0 }
 input { width: 100%; padding: 11px; margin-top: 5px; border: 1px solid #c9c9d6; border-radius: 8px; outline: none }
