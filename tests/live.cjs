@@ -118,6 +118,10 @@ async function run() {
           original: "pricing isn't mention anywhere", replacement: "pricing isn't mentioned anywhere",
           category: 'Grammar', reason: 'Use the past participle after “isn’t”.'
         });
+        if (input.includes('Widget noticeably slower')) edits.push({
+          original: input, replacement: input.replace('Widget noticeably', 'Widget is noticeably'),
+          category: 'Grammar', reason: 'Add the missing verb.'
+        });
         const usage = { input_tokens: 400, output_tokens: 100 };
         return { status: 200, data: {status: 'completed', usage, output: [
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
@@ -375,6 +379,53 @@ async function run() {
     await doc.waitForFunction(() => window.pastes === 1);
     assert.equal(await doc.getAttribute('#line', 'aria-label'), 'goes home.');
     await waitForFix(beforeFix);
+
+    // Docs draws a non-selectable list marker in its own run. A sentence
+    // insertion must start in the editable body even when the model quotes it all.
+    await doc.reload();
+    await doc.waitForSelector('#spellit-inline', { state: 'attached' });
+    await doc.evaluate(() => {
+      const marker = document.querySelector('#line').previousElementSibling;
+      marker.setAttribute('aria-label', '○');
+      marker.setAttribute('width', 9);
+      marker.setAttribute('x', 116);
+      const wrap = marker.cloneNode();
+      wrap.setAttribute('aria-label', 'on this build.');
+      wrap.setAttribute('x', 140);
+      wrap.setAttribute('y', 226);
+      wrap.setAttribute('width', 140);
+      marker.parentElement.append(wrap);
+    });
+    const listCount = (await inputs()).length;
+    await focus();
+    await doc.keyboard.insertText('Widget noticeably slower');
+    await doc.evaluate(() => { window.selectionText = '○\tWidget noticeably slower on this build.'; });
+    await doc.keyboard.press('Meta+s');
+    await lines.first().waitFor();
+    assert.equal(await lines.count(), 1);
+    assert.equal(await lines.first().getAttribute('aria-label'), 'Grammar · noticeably');
+    await doc.evaluate(() => { delete window.selectionText; });
+    await lines.first().hover();
+    await card.locator('.fix').waitFor();
+    assert.equal(await card.locator('.fix').textContent(), 'Widget is noticeably slower on this build.');
+    const priorList = (await logs()).length;
+    await doc.keyboard.press('Meta+s');
+    assert.equal((await waitForFix(priorList)).outcome, 'verified');
+    assert.deepEqual((await inputs()).slice(listCount), ['Widget noticeably slower on this build.']);
+    assert.equal(await doc.getAttribute('#line', 'aria-label'), 'Widget is noticeably slower');
+    assert.equal(await doc.evaluate(() => document.querySelector('#line').previousElementSibling.getAttribute('aria-label')), '○');
+    assert.equal(await doc.evaluate(() => window.pastes), 1);
+
+    // A symbol in a contiguous formatting run is ordinary text.
+    await doc.evaluate(() => {
+      document.querySelector('#line').previousElementSibling.setAttribute('x', 131);
+      window.selectionText = 'Widget is noticeably slower on this build.';
+    });
+    await focus();
+    await doc.keyboard.press('Meta+s');
+    await doc.waitForFunction(() => document.querySelector('#spellit-inline').shadowRoot.textContent.includes('No suggestions'));
+    assert.equal((await inputs()).at(-1), '○Widget is noticeably slower on this build.');
+
     await panel.evaluate(async () => {
       const { recordDocsFix } = await import('./diagnostics.js');
       const entry = (await chrome.storage.local.get('diagnostics')).diagnostics[0];
