@@ -6,7 +6,7 @@
   const listMarker = /^(?:[•◦▪●○■]|\d+[.)])$/u;
   const measure = document.createElement('canvas').getContext('2d');
   const results = new Map();
-  const { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted,
+  const { marks, close, show, notice, element, underline, shortcut, proofread, visible, remember, accepted,
     capture, legacyKeys } = createSpellitOverlay(apply, redraw);
 
   let enabled = false;
@@ -75,8 +75,7 @@
       const bounds = group.getBoundingClientRect();
       if (bounds.bottom < viewport.top || bounds.top > viewport.bottom) continue;
       const item = paragraph(group);
-      for (const edit of reviewed(item.text, results).edits) {
-        if (edit.dismissed) continue;
+      for (const edit of visible(item.text, results)) {
         for (const { x, x2, top, bottom } of ranges(item.runs, edit)) {
           if (bottom < viewport.top + 6 || bottom > viewport.bottom) continue;
           const left = Math.max(viewport.left, Math.min(x, x2));

@@ -129,13 +129,22 @@ function createSpellitOverlay(apply, redraw) {
     return reviewedPrefix(text, results);
   }
 
+  // Fixes covered by a tone or clarity rewrite stay hidden until it is
+  // dismissed. Keep in step with uncovered() in checker.js.
+  const rank = edit => ({ Tone: 2, Clarity: 1 })[edit.category] ?? 0;
+  const overlaps = (a, b) => a.start < b.end && a.end > b.start;
+  function visible(text, results) {
+    const open = reviewed(text, results).edits.filter(edit => !edit.dismissed);
+    return open.filter(edit => !open.some(other => rank(other) > rank(edit) && overlaps(other, edit)));
+  }
+
   function accepted(text, edit, results) {
     const { length, edits } = reviewed(text, results);
     if (!edits.includes(edit)) return;
     // Keep offsets for the portion already reviewed. Any new suffix still needs checking.
     const revised = text.slice(0, edit.start) + edit.replacement + text.slice(edit.end, length);
     const shift = edit.replacement.length - edit.original.length;
-    remember(results, revised, edits.filter(other => other !== edit).map(other => other.start < edit.end ? other :
+    remember(results, revised, edits.filter(other => other !== edit && !overlaps(other, edit)).map(other => other.start < edit.end ? other :
       { ...other, start: other.start + shift, end: other.end + shift }));
   }
 
@@ -255,5 +264,5 @@ function createSpellitOverlay(apply, redraw) {
     else if (correction && (event.target === host || event.target === document.body)) shortcut(event);
   }, capture);
   root.addEventListener('mousedown', event => event.preventDefault());
-  return { marks, close, show, notice, element, underline, shortcut, proofread, reviewed, remember, accepted, capture, legacyKeys };
+  return { marks, close, show, notice, element, underline, shortcut, proofread, visible, remember, accepted, capture, legacyKeys };
 }

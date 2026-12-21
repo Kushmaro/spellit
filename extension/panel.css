@@ -80,12 +80,14 @@ textarea::placeholder { color: #888998 }
 #check[aria-busy=true]::before { content: ''; width: 13px; height: 13px; border: 2px solid #fff6; border-top-color: white; border-radius: 50%; animation: spin .8s linear infinite }
 .bottom { position: sticky; bottom: 0; background: #f9f9fc }
 #feedback { margin-top: 14px; padding: 12px; border-radius: 9px; background: #e2f6ee; color: #12583d; overflow-wrap: anywhere }
-#feedback.error { background: #ffebeb; color: #912539 }
+#feedback.error, #keyError { background: #ffebeb; color: #912539 }
+#keyError { padding: 12px; border-radius: 9px; overflow-wrap: anywhere }
 #preview { margin: 9px 0 18px; max-height: 31vh; overflow-y: auto; white-space: pre-wrap }
 .Spelling { --mark: #be2950; --wash: #ffeef2 }
 .Grammar { --mark: #375ace; --wash: #e8efff }
 .Punctuation { --mark: #9f5908; --wash: #fff3da }
 .Clarity { --mark: #8140b4; --wash: #f4eaff }
+.Tone { --mark: #0c6b7d; --wash: #ddf4f8 }
 #preview button {
   display: inline; padding: 0; border-radius: 2px; font: inherit;
   background: var(--wash); white-space: inherit; text-align: inherit;
@@ -109,8 +111,8 @@ footer .row { flex-wrap: wrap }
 #replace { flex: 2; white-space: nowrap }
 dialog { width: min(390px, 94vw); border: none; border-radius: 14px; padding: 20px; color: inherit }
 dialog::backdrop { background: #1c1c364d }
-dialog p { margin: 10px 0 14px }
-dialog a, label { font-size: 13px; font-weight: 600 }
+dialog p, #connect p { margin: 10px 0 14px }
+#connect a, label { font-size: 13px; font-weight: 600 }
 dialog > .row { position: sticky; top: -20px; z-index: 1; background: white; margin-top: -20px; padding: 14px 0 8px }
 .setting { display: flex; align-items: center; gap: 12px; padding: 15px 0; border-top: 1px solid var(--line);
   font-size: 14px; font-weight: 600; cursor: pointer; list-style: none }
@@ -124,6 +126,13 @@ summary:hover, summary:focus-visible { color: var(--accent) }
 dialog details { font-size: 13px; scroll-margin-top: 56px }
 dialog .options { display: grid; gap: 13px; padding: 4px 0 4px 30px }
 dialog .options label { font-size: 13px; font-weight: 500 }
+.options small { display: block; color: var(--muted); font-size: 12px }
+.strength { margin-top: 4px }
+.strength input { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; accent-color: var(--accent); cursor: pointer }
+.strength input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.strength input:disabled { cursor: default }
+.strength input:disabled + output { opacity: .55 }
+.strength output { flex: none; width: 106px; white-space: nowrap; color: var(--muted); font-size: 12px }
 .select { position: relative; margin: 4px 0 12px }
 dialog select { appearance: none; display: block; width: 100%; border: 1px solid #c9c9d6;
   border-radius: 8px; padding: 9px 36px 9px 12px; font: inherit; background: white; color: var(--ink) }
@@ -136,6 +145,8 @@ dialog select:focus-visible { outline: 2px solid var(--accent) }
 #terms button { flex: none; font-size: 18px }
 dialog details > p.note, #connect > p:first-child { margin-top: 0 }
 #connect { padding-bottom: 14px }
+#onboarding #connect { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line) }
+#suggestionTypes > .note { margin-top: 10px }
 #diagnostics:not([open]) summary { padding-bottom: 0 }
 #fixLog { background: #f9f9fc; padding: 10px; border-radius: 8px; max-height: 25vh; overflow: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; margin: 0 }

@@ -9,7 +9,7 @@
     '.gmail_signature', '[data-smartmail="gmail_signature"]', '.ajR', '.ajT',
     '[contenteditable="false"]', '[aria-hidden="true"]', '[hidden]', 'script', 'style'
   ].join(',');
-  const { marks, close, notice, underline, shortcut, proofread, reviewed, remember, accepted,
+  const { marks, close, notice, underline, shortcut, proofread, visible, remember, accepted,
     capture, legacyKeys } = createSpellitOverlay(apply, redraw);
   let drafts = new WeakMap();
   let active;
@@ -72,8 +72,7 @@
       const { results } = draftFor(active);
       if (!results.size) return;
       for (const item of paragraphs(active)) {
-        for (const edit of reviewed(item.text, results).edits) {
-          if (edit.dismissed) continue;
+        for (const edit of visible(item.text, results)) {
           for (const box of rangeFor(item, edit).getClientRects()) {
             // Skip lines hidden behind another window or a scroll boundary.
             const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);

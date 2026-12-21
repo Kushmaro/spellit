@@ -2,7 +2,7 @@
 
 **Chrome for macOS** · [Install](#install-or-update) · [Screenshots](#inside-the-side-panel) · [Privacy and cost](#privacy-and-cost) · [MIT License](LICENSE)
 
-Spellit checks spelling, grammar, punctuation and clarity as you write in **Google Docs** and **Gmail**. Hover over a purple underline to see the corrected sentence. Click **Accept** or press **⌘S** to apply it. Press **⌘D** to dismiss it.
+Spellit checks spelling, grammar, punctuation, clarity and tone as you write in **Google Docs** and **Gmail**. Hover over a purple underline to see the corrected sentence. Click **Accept** or press **⌘S** to apply it. Press **⌘D** to dismiss it.
 
 ![Spellit underlines “look” in a draft, previews “The new design looks great on mobile.” and applies the correction.](docs/images/spellit.gif)
 
@@ -15,7 +15,7 @@ Spellit requires macOS, desktop Google Chrome 116 or newer, and the Xcode Comman
 1. Extract the ZIP or use your checkout. Choose a permanent location. When upgrading, keep the same `extension` folder path so Chrome retains the existing extension ID and can migrate your key.
 2. Run `./macos/install.command` in Terminal from the project root. This builds and locally signs a Swift helper and registers it with Chrome for the current macOS user. The installer authorizes only the unpacked extension ID derived from this checkout. Repeat this step if you move the folder or update the helper.
 3. Open `chrome://extensions` in Chrome. Click **Reload** on the existing Spellit installation. For a first installation, turn on **Developer mode**, choose **Load unpacked** and select the `extension` folder. Allow Chrome to communicate with native applications for the Keychain integration.
-4. Open Spellit. If an earlier version saved your key, open **Settings → OpenAI API key** and look for **Saved in macOS Keychain**. Otherwise choose **Connect OpenAI** and enter a [dedicated API key](https://platform.openai.com/api-keys) with credit, Responses API write permission and access to `gpt-6-luna`. Saving the key makes no API call.
+4. Open Spellit. If an earlier version saved your key, open **Settings → OpenAI API key** and look for **Saved in macOS Keychain**. Otherwise the welcome screen asks for your key. Enter a [dedicated API key](https://platform.openai.com/api-keys) with credit, Responses API write permission and access to `gpt-6-luna`. A ChatGPT subscription doesn’t include API access. Saving the key makes no API call.
 5. Allow site access to `mail.google.com` for Gmail support. Starting with 1.7.0, clicking **Reload** in Chrome updates Spellit in open Docs and Gmail tabs in place. The extension uses Chrome’s `scripting` permission on these sites. Your draft, selection and scroll position stay in the page. Old popups and underlines clear. Type or press **⌘S** to check again. A Doc opened before Spellit was first installed may need one page refresh to enable canvas text annotations.
 
 ## Check as you type
@@ -35,7 +35,7 @@ Review a selection or paste a passage to check it. The panel shows each suggeste
 <p align="center">
   <img src="docs/images/review.png" width="46%" alt="A passage with grammar and spelling suggestions, token counts and estimated cost">
   &nbsp;
-  <img src="docs/images/settings.png" width="46%" alt="Spellit settings with Professional writing style and Balanced correction sensitivity selected">
+  <img src="docs/images/settings.png" width="46%" alt="Spellit settings with switches for each suggestion type and strength sliders for clarity and tone">
 </p>
 
 *The demo uses a simulated Gmail draft. All three captures show the extension with sample text and simulated OpenAI responses and usage.*
@@ -45,8 +45,9 @@ Review a selection or paste a passage to check it. The panel shows each suggeste
 Open **Settings** in the side panel. Preferences save automatically in this Chrome profile. Changing a writing preference clears old inline results in open tabs. Type or press **⌘S** to check again. A review already open in the panel keeps its existing suggestions until you run a new check.
 
 - **Websites** enables Google Docs and Gmail independently. Turning a site off disables automatic checks, underlines and Spellit shortcuts there. You can still import a selection manually. To pause only automatic checks, use **Check as I type**.
-- **Suggestion types** lets you choose spelling, grammar, punctuation and clarity. All four start enabled. Keep at least one selected.
-- **Writing preferences** offers **Keep my style** (the default), **Casual**, **Professional**, **Technical** and **Academic**. **Correction sensitivity** ranges from **Essential fixes only**, through **Balanced** (the default), to **Thorough**. Both settings guide the model within your enabled suggestion types.
+- **Suggestion types and strength** lets you choose spelling, grammar, punctuation, clarity and tone. All five start enabled. Keep at least one selected. Clarity and Tone each have a slider with three steps, and start in the middle. Clarity goes from **Only confusing** through **Wordy too** to **Polish everything**. Tone goes from **Only hostile** through **Clear mismatches** to **Polish everything**. Upgrading from an earlier version turns on Tone and applies your correction sensitivity to Clarity.
+- **What you’re writing** sets the voice Tone aims for, separately for Google Docs and Gmail: **Keep my voice** (the default), **Casual writing**, **Email or message**, **Business document**, **Technical document**, **Academic writing** or **Persuasive writing**. Text pasted into the panel uses the Google Docs choice. Your earlier writing style carries over to both sites, with Professional becoming Business document.
+- **Tone** flags wording that doesn’t suit that voice, such as too harsh, casual, stiff, hedged or salesy, and names the problem in each suggestion. **Only hostile** ignores what you’re writing and flags insults, threats and hostility. If you dismiss a tone or clarity rewrite, Spellit shows any smaller fixes inside it. Tone is part of the same request as the other checks. When you continue a paragraph Spellit already checked, it judges only the new sentences.
 - **Personal dictionary** protects words and phrases such as names and technical terms. Add a term with **Enter** or **Add**, and use **×** to remove it. Matching ignores capitalization. Spellit filters corrections locally without sending your dictionary to OpenAI. Terms in the text you check are still part of that text.
 
 ## Check one paragraph with ⌘S
@@ -107,6 +108,8 @@ node tests/live.cjs
 node tests/gmail.cjs
 node tests/reload.cjs
 ```
+
+To judge tone and clarity suggestions from the real model, run `node tests/model-eval.mjs` with `OPENAI_API_KEY` set. It sends about 125 short requests of sample text, billed to that key, and reports missed problems and unwanted edits. Run it after changing the instructions in `extension/checker.js`.
 
 The browser tests load the extension in a temporary Chromium profile with simulated Docs, Gmail and OpenAI responses. The native and migration tests use disposable entries in your login Keychain. They need no real key. Before relying on automatic edits, test in a disposable document or unsent draft with your own key.
 
