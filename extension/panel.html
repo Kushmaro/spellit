@@ -21,7 +21,12 @@
     <div><dt>Est. cost</dt><dd id="cost">$0.00</dd></div>
   </dl>
   <main>
-    <section id="compose">
+    <section id="onboarding" hidden>
+      <h1 id="welcome">Welcome to Spellit</h1>
+      <p id="intro">Spellit checks your writing with your own OpenAI API key. Add it to get started.</p>
+      <p class="note">A ChatGPT subscription doesn’t include API access. Create a key on the OpenAI Platform and make sure the account has API credit.</p>
+    </section>
+    <section id="compose" hidden>
       <label class="row live" for="live">
         <span id="liveLabel">Check as I type in Docs and Gmail</span>
         <input id="live" class="push" type="checkbox" role="switch" checked>
@@ -47,7 +52,7 @@
         <span id="action">Connecting…</span>
       </button>
       <button id="cancel" class="secondary wide" hidden>Cancel</button>
-      <p class="note" id="privacy"></p>
+      <p class="note" id="privacy">Powered by OpenAI · GPT-6 Luna</p>
     </section>
     <section id="review" hidden>
       <div class="row">
@@ -101,40 +106,60 @@
     <details id="suggestionTypes" name="settings">
       <summary class="setting">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 4-5m-6 13 2 2 4-5M13 6h8m-8 10h8"/></svg>
-        <span>Suggestion types<small id="typeStatus"></small></span>
+        <span>Suggestion types and strength<small id="typeStatus"></small></span>
       </summary>
       <div class="options">
         <label class="row live">Spelling<input class="push" type="checkbox" role="switch" value="Spelling"></label>
         <label class="row live">Grammar<input class="push" type="checkbox" role="switch" value="Grammar"></label>
         <label class="row live">Punctuation<input class="push" type="checkbox" role="switch" value="Punctuation"></label>
-        <label class="row live">Clarity<input class="push" type="checkbox" role="switch" value="Clarity"></label>
+        <div>
+          <label class="row live">Clarity<input class="push" type="checkbox" role="switch" value="Clarity"></label>
+          <div class="row strength">
+            <input type="range" min="1" max="3" step="1" name="Clarity" aria-label="Clarity strength">
+            <output></output>
+          </div>
+        </div>
+        <div>
+          <label class="row live">Tone<input class="push" type="checkbox" role="switch" value="Tone"></label>
+          <small>Flags wording that doesn’t suit what you’re writing, such as too harsh, casual, stiff or hedged.</small>
+          <div class="row strength">
+            <input type="range" min="1" max="3" step="1" name="Tone" aria-label="Tone strength">
+            <output></output>
+          </div>
+        </div>
       </div>
-      <p class="note">Keep at least one type on. Changes apply to your next check.</p>
+      <p class="note">Drag to set how much Clarity and Tone flag. Keep at least one type on. Changes apply to your next check.</p>
     </details>
     <details id="writing" name="settings">
       <summary class="setting">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
-        <span>Writing preferences<small id="writingStatus"></small></span>
+        <span>What you’re writing<small id="writingStatus"></small></span>
       </summary>
-      <label for="style">Writing style</label>
+      <label for="docsTarget">In Google Docs</label>
       <div class="select">
-        <select id="style">
-          <option value="Original">Keep my style</option>
-          <option>Casual</option>
-          <option>Professional</option>
-          <option>Technical</option>
-          <option>Academic</option>
+        <select id="docsTarget" name="docs">
+          <option value="Original">Keep my voice</option>
+          <option value="Casual">Casual writing</option>
+          <option value="Email">Email or message</option>
+          <option value="Business">Business document</option>
+          <option value="Technical">Technical document</option>
+          <option value="Academic">Academic writing</option>
+          <option value="Persuasive">Persuasive writing</option>
         </select>
       </div>
-      <label for="sensitivity">Correction sensitivity</label>
+      <label for="gmailTarget">In Gmail</label>
       <div class="select">
-        <select id="sensitivity">
-          <option value="Essential">Essential fixes only</option>
-          <option>Balanced</option>
-          <option>Thorough</option>
+        <select id="gmailTarget" name="gmail">
+          <option value="Original">Keep my voice</option>
+          <option value="Casual">Casual writing</option>
+          <option value="Email">Email or message</option>
+          <option value="Business">Business document</option>
+          <option value="Technical">Technical document</option>
+          <option value="Academic">Academic writing</option>
+          <option value="Persuasive">Persuasive writing</option>
         </select>
       </div>
-      <p class="note" id="sensitivityInfo"></p>
+      <p class="note">Tone suggests edits when your wording doesn’t suit what you’re writing. Text pasted into this panel uses your Google Docs choice.</p>
     </details>
     <details id="dictionary" name="settings">
       <summary class="setting">

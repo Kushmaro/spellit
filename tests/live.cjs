@@ -122,6 +122,10 @@ async function run() {
           original: input, replacement: input.replace('Widget noticeably', 'Widget is noticeably'),
           category: 'Grammar', reason: 'Add the missing verb.'
         });
+        if (input.includes('You never listen')) edits.push({
+          original: 'You never listen to me and this is awful!', replacement: 'I feel unheard and want to fix this.',
+          category: 'Tone', reason: 'Use a calmer opening.'
+        });
         const usage = { input_tokens: 400, output_tokens: 100 };
         return { status: 200, data: {status: 'completed', usage, output: [
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }
@@ -425,6 +429,42 @@ async function run() {
     await doc.keyboard.press('Meta+s');
     await doc.waitForFunction(() => document.querySelector('#spellit-inline').shadowRoot.textContent.includes('No suggestions'));
     assert.equal((await inputs()).at(-1), '○Widget is noticeably slower on this build.');
+
+    // A softer tone can replace a sentence that wraps across lines.
+    await doc.reload();
+    await doc.waitForSelector('#spellit-inline', { state: 'attached' });
+    await doc.evaluate(() => {
+      const first = document.querySelector('#line').previousElementSibling;
+      first.setAttribute('aria-label', 'Hi. ');
+      const wrap = first.cloneNode();
+      wrap.setAttribute('aria-label', 'this is awful!');
+      wrap.setAttribute('y', 226);
+      wrap.setAttribute('width', 140);
+      first.parentElement.append(wrap);
+      let from;
+      page.onmousedown = event => { from = event; };
+      page.onmouseup = event => {
+        const a = line.getBoundingClientRect();
+        const b = wrap.getBoundingClientRect();
+        const whole = Math.abs(from.clientX - a.left) < 2 && a.top < from.clientY && from.clientY < a.bottom &&
+          Math.abs(event.clientX - b.right) < 2 && b.top < event.clientY && event.clientY < b.bottom;
+        [start, end] = [0, value.length];
+        window.selectionText = whole ? value + ' this is awful!' : 'wrong selection';
+      };
+      frame.addEventListener('paste', () => { wrap.remove(); });
+    });
+    await focus();
+    await doc.keyboard.insertText('You never listen to me and');
+    await lines.nth(1).waitFor();
+    assert.equal(await lines.count(), 2);
+    assert.match(await lines.first().getAttribute('aria-label'), /^Tone · You never listen/);
+    await lines.first().hover();
+    await card.locator('.fix').waitFor();
+    assert.equal(await card.locator('.fix').textContent(), 'I feel unheard and want to fix this.');
+    const priorTone = (await logs()).length;
+    await doc.keyboard.press('Meta+s');
+    assert.equal((await waitForFix(priorTone)).outcome, 'verified');
+    assert.equal(await doc.getAttribute('#line', 'aria-label'), 'I feel unheard and want to fix this.');
 
     await panel.evaluate(async () => {
       const { recordDocsFix } = await import('./diagnostics.js');

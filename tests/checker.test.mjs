@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkWriting, splitText, matchEdits, revisedText, inlineEdit, LIMIT } from '../extension/checker.js';
+import { checkWriting, splitText, matchEdits, revisedText, inlineEdit, loadPreferences, uncovered, LIMIT } from '../extension/checker.js';
 import { addUsage, formatCost } from '../extension/usage.js';
 
 const edit = (original, replacement) => ({ original, replacement, category: 'Grammar', reason: 'Fix' });
@@ -115,18 +115,136 @@ test('preferences constrain every request and filter disabled edits before overl
     bodies.push(body);
     return success([edit('teh', 'that'), { ...edit('teh', 'the'), category: 'Spelling' }]);
   });
-  const prefs = { types: ['Spelling'], style: 'Technical', sensitivity: 'Essential', dictionary: ['PrivateName'] };
+  const prefs = { types: ['Spelling'], target: 'Technical', dictionary: ['PrivateName'] };
   const review = await checkWriting('teh ' + 'x'.repeat(3996) + 'teh', 'test-account',
     new AbortController().signal, () => {}, prefs);
   assert.equal(bodies.length, 2);
   for (const body of bodies) {
     assert.deepEqual(body.text.format.schema.properties.edits.items.properties.category.enum, ['Spelling']);
     assert.match(body.instructions, /technical/i);
-    assert.match(body.instructions, /only clear errors/i);
-    assert.doesNotMatch(JSON.stringify(body), /PrivateName|grammar|punctuation|clarity/i);
+    assert.match(body.instructions, /every clear error/i);
+    assert.doesNotMatch(JSON.stringify(body), /PrivateName|grammar|punctuation|clarity|\bTone (edit|\()/i);
+    assert.match(body.instructions, /meaning, tone, language/);
   }
   assert.deepEqual(review.edits.map(e => e.replacement), ['the', 'the']);
   assert.equal(review.skipped, 0);
+});
+
+test('Tone sends its own strength and aims for the chosen target', async t => {
+  const text = 'Teh report is late. You never listen and I am sick of it!';
+  const harsh = 'You never listen and I am sick of it!';
+  const soft = 'I feel unheard and would like us to fix this.';
+  const sent = [];
+  t.mock.method(chrome.runtime, 'sendNativeMessage', (_, { body }) => {
+    sent.push(body);
+    return success([{ ...edit('Teh', 'The'), category: 'Spelling' }, { ...edit(harsh, soft), category: 'Tone' }]);
+  });
+  const check = Tone => checkWriting(text, 'test-account', new AbortController().signal, () => {},
+    { types: ['Spelling', 'Tone'], strength: { Clarity: 2, Tone }, target: 'Email' });
+  const line = (body, type) => body.instructions.split('\n').find(row => row.startsWith('- ' + type));
+  const lines = new Set();
+  for (const level of [1, 2, 3]) {
+    const { edits } = await check(level);
+    assert.equal(revisedText(text, edits.map(item => ({ ...item, decision: 'accepted' }))), 'The report is late. ' + soft);
+    lines.add(line(sent.at(-1), 'Tone'));
+    assert.match(line(sent.at(-1), 'Spelling'), /clear error\. Skip optional/);
+    assert.doesNotMatch(sent.at(-1).instructions, /undefined|meaning, tone/);
+  }
+  assert.equal(lines.size, 3);
+  assert.match([...lines][0], /only insults/i);
+  assert.match(sent.at(-1).instructions, /target voice is an email/);
+  const voices = new Set();
+  for (const target of ['Original', 'Casual', 'Email', 'Business', 'Technical', 'Academic', 'Persuasive']) {
+    await checkWriting(text, 'test-account', new AbortController().signal, () => {}, { target });
+    voices.add(sent.at(-1).instructions.match(/The target voice is .+/)[0]);
+  }
+  assert.equal(voices.size, 7);
+  assert(![...voices].some(voice => voice.includes('undefined')));
+});
+
+test('Tone has its own list, and dismissing a rewrite brings back the fixes inside it', async t => {
+  const harsh = 'Your an idiot and teh plan is bad.';
+  let body;
+  let answer = { tone: [{ original: harsh, replacement: 'The plan has problems.', reason: 'Insulting: softened.' }],
+    edits: [{ ...edit('teh plan', 'the plan'), category: 'Spelling' }, { ...edit('Pleese', 'Please'), category: 'Spelling' }] };
+  t.mock.method(chrome.runtime, 'sendNativeMessage', (_, message) => {
+    body = message.body;
+    const reply = success([]);
+    reply.data.output[1].content[0].text = JSON.stringify(answer);
+    return reply;
+  });
+  const check = types => checkWriting(harsh + ' Pleese fix it.', 'test-account', new AbortController().signal, () => {}, { types });
+  const review = await check(['Spelling', 'Tone']);
+  const shown = () => uncovered(review.edits).map(e => e.replacement);
+  assert.deepEqual(shown(), ['The plan has problems.', 'Please']);
+  const [rewrite, typo] = review.edits;
+  rewrite.decision = 'accepted';
+  assert.deepEqual(shown(), ['The plan has problems.', 'Please']);
+  assert.equal(revisedText(harsh + ' Pleese fix it.', review.edits), 'The plan has problems. Pleese fix it.');
+  rewrite.decision = 'dismissed';
+  assert.deepEqual(shown(), ['The plan has problems.', 'the plan', 'Please']);
+  typo.decision = 'accepted';
+  assert.equal(revisedText(harsh + ' Pleese fix it.', review.edits), 'Your an idiot and the plan is bad. Pleese fix it.');
+  assert.equal(review.skipped, 0);
+  // The model writes fields in schema order, so tone must come first.
+  assert.deepEqual(Object.keys(body.text.format.schema.properties), ['tone', 'edits']);
+  answer = { tone: answer.tone };
+  assert.equal((await check(['Tone'])).edits.length, 1);
+  assert.deepEqual(body.text.format.schema.required, ['tone']);
+  answer = { edits: [] };
+  await check(['Spelling']);
+  assert.deepEqual(body.text.format.schema.required, ['edits']);
+});
+
+test('a rewrite keeps the smaller fixes it covers, even when the model leaves the typo in', async t => {
+  const text = 'You never read teh emails that was sent.';
+  t.mock.method(chrome.runtime, 'sendNativeMessage', () => success([
+    { ...edit('teh emails', 'the emails'), category: 'Spelling' },
+    { ...edit('that was sent', 'I sent'), category: 'Clarity' },
+    edit('was sent', 'were sent'),
+    { ...edit(text, 'Please read teh emails that was sent.'), category: 'Tone' }
+  ]));
+  const { edits, skipped } = await run(text);
+  assert.equal(skipped, 0);
+  assert.deepEqual(uncovered(edits).map(e => e.replacement), ['Please read the emails I sent.']);
+  edits[0].decision = 'dismissed';
+  assert.deepEqual(uncovered(edits).slice(1).map(e => e.replacement), ['the emails', 'I sent']);
+  edits.find(e => e.category === 'Clarity').decision = 'dismissed';
+  assert.deepEqual(uncovered(edits).slice(1).map(e => e.replacement), ['the emails', 'I sent', 'were sent']);
+});
+
+test('upgrades sensitivity, style and types once, then respects turning Tone off', async () => {
+  let store;
+  navigator.locks ??= { request: (_, callback) => callback() };
+  chrome.storage = { local: {
+    get: async query => Array.isArray(query)
+      ? Object.fromEntries(query.filter(key => key in store).map(key => [key, store[key]])) : { ...query, ...store },
+    set: async fields => Object.assign(store, fields),
+    remove: async keys => { for (const key of keys) delete store[key]; }
+  } };
+  store = { sensitivity: 'Thorough', style: 'Professional', types: ['Spelling', 'Grammar'] };
+  let prefs = await loadPreferences();
+  assert.deepEqual(prefs.strength, { Clarity: 3, Tone: 2 });
+  assert.deepEqual(prefs.types, ['Spelling', 'Grammar', 'Tone']);
+  assert.deepEqual(prefs.targets, { docs: 'Business', gmail: 'Business' });
+  assert(!('sensitivity' in store) && !('style' in store));
+  store.types = ['Spelling'];
+  prefs = await loadPreferences();
+  assert.deepEqual(prefs.types, ['Spelling']);
+  // A profile that already has strengths only gains targets.
+  store = { strength: { Clarity: 1, Tone: 3 }, style: 'Technical', types: ['Spelling'] };
+  prefs = await loadPreferences();
+  assert.deepEqual([prefs.strength, prefs.types, prefs.targets],
+    [{ Clarity: 1, Tone: 3 }, ['Spelling'], { docs: 'Technical', gmail: 'Technical' }]);
+  // Early 1.10 builds had five levels for every type.
+  store = { strength: { Spelling: 2, Grammar: 3, Punctuation: 3, Clarity: 4, Tone: 5 }, targets: { docs: 'Email', gmail: 'Casual' }, types: ['Tone'] };
+  prefs = await loadPreferences();
+  assert.deepEqual([prefs.strength, prefs.types, prefs.targets], [{ Clarity: 2, Tone: 3 }, ['Tone'], { docs: 'Email', gmail: 'Casual' }]);
+  store = {};
+  prefs = await loadPreferences();
+  assert.deepEqual(prefs.targets, { docs: 'Original', gmail: 'Original' });
+  assert.equal(prefs.types.length, 5);
+  assert(Object.values(prefs.strength).every(level => level === 2));
 });
 
 test('suppresses new em dashes and double hyphens without blocking other corrections', async t => {

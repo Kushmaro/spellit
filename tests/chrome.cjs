@@ -31,7 +31,10 @@ async function run() {
       }
     });
     await setup.goto(url);
+    await setup.getByRole('heading', { name: 'Reconnect Spellit' }).waitFor();
     await setup.getByText(/previous key is still in Chrome storage/).first().waitFor();
+    assert(await setup.isVisible('#key'));
+    assert(await setup.isHidden('#compose'));
     assert(await setup.evaluate(async () => (await chrome.storage.local.get('apiKey')).apiKey === 'sk-test-legacy'));
     await setup.reload();
     await setup.getByText('Check writing', { exact: true }).waitFor();
@@ -53,10 +56,27 @@ async function run() {
     await setup.click('#websites summary');
     await setup.uncheck('#gmail');
     await setup.click('#suggestionTypes summary');
+    assert.equal(await setup.locator('#suggestionTypes [type=range]').count(), 2);
+    await setup.locator('[name="Clarity"]').press('ArrowLeft');
+    await setup.waitForFunction(async () => (await chrome.storage.local.get('strength')).strength.Clarity === 1);
     await setup.uncheck('[value="Clarity"]');
+    assert(await setup.isDisabled('[name="Clarity"]'));
+    // Drag the Tone thumb from the middle to the far right.
+    const tone = await setup.locator('[name="Tone"]').boundingBox();
+    const y = tone.y + tone.height / 2;
+    await setup.mouse.move(tone.x + tone.width / 2, y);
+    await setup.mouse.down();
+    await setup.mouse.move(tone.x + tone.width - 2, y, { steps: 5 });
+    assert.equal(await setup.textContent('[name="Tone"] + output'), 'Polish everything');
+    assert.equal(await setup.evaluate(async () => (await chrome.storage.local.get('strength')).strength.Tone), 2);
+    await setup.mouse.up();
+    await setup.waitForFunction(async () => {
+      const { strength } = await chrome.storage.local.get('strength');
+      return strength.Tone === 3 && strength.Clarity === 1;
+    });
     await setup.click('#writing summary');
-    await setup.selectOption('#style', 'Technical');
-    await setup.selectOption('#sensitivity', 'Thorough');
+    await setup.selectOption('#docsTarget', 'Technical');
+    await setup.selectOption('#gmailTarget', 'Email');
     await setup.click('#dictionary summary');
     await setup.fill('#term', '  Spellit  ');
     await setup.press('#term', 'Enter');
@@ -118,8 +138,8 @@ async function run() {
     assert.equal(await panel.isChecked('#settingsLive'), false);
     assert.equal(await panel.textContent('#keyStatus'), 'Connected · GPT-6 Luna');
     assert.equal(await panel.textContent('#siteStatus'), 'Google Docs');
-    assert.equal(await panel.textContent('#writingStatus'), 'Technical · Thorough');
-    assert.equal(await panel.textContent('#typeStatus'), 'Spelling, Grammar, Punctuation');
+    assert.equal(await panel.textContent('#writingStatus'), 'Docs: Technical document · Gmail: Email or message');
+    assert.equal(await panel.textContent('#typeStatus'), 'Spelling, Grammar, Punctuation, Tone');
     await screenshot('settings');
     await panel.check('#settingsLive');
     await panel.waitForFunction(() => document.querySelector('#live').checked);
@@ -127,6 +147,10 @@ async function run() {
     await panel.uncheck('#docs');
     await panel.waitForFunction(() => document.querySelector('#live').disabled);
     await panel.check('#docs');
+    await panel.click('#suggestionTypes summary');
+    assert.equal(await panel.inputValue('[name="Tone"]'), '3');
+    assert.equal(await panel.inputValue('[name="Clarity"]'), '1');
+    await screenshot('strength');
     await panel.click('#writing summary');
     await screenshot('writing');
     await panel.click('#dictionary summary');
@@ -156,10 +180,11 @@ async function run() {
     await panel.waitForSelector('article');
     const body = await panel.evaluate(() => window.proofreading);
     assert.match(body.instructions, /technical/i);
-    assert.match(body.instructions, /subtle issues/i);
+    assert.match(body.instructions, /every sentence into line/i);
     assert.doesNotMatch(JSON.stringify(body), /Reflex/);
     assert.deepEqual(body.text.format.schema.properties.edits.items.properties.category.enum,
       ['Spelling', 'Grammar', 'Punctuation']);
+    assert.deepEqual(body.text.format.schema.required, ['tone', 'edits']);
     await panel.getByText('1,234', { exact: true }).waitFor();
     assert.deepEqual(await panel.locator('#usage dd').allTextContents(), ['1,234', '178', '$0.000212']);
     assert.equal(await panel.evaluate(() => window.calls), 1);
@@ -203,6 +228,8 @@ async function run() {
     await panel.click('#openai summary');
     await panel.click('#forget');
     await panel.getByText('Key removed.').waitFor();
+    await panel.click('#edit');
+    await panel.getByRole('heading', { name: 'Welcome to Spellit' }).waitFor();
     assert.equal(await panel.evaluate(async id => (await chrome.runtime.sendNativeMessage(
       'com.kushmaro.spellit', { action: 'status', account: id })).connected, account), false);
     assert.deepEqual(errors, []);
@@ -210,11 +237,21 @@ async function run() {
     browser = await launch();
     const reopened = await browser.newPage();
     await reopened.goto(url);
-    await reopened.getByText('Connect OpenAI', { exact: true }).waitFor({ timeout: 5000 });
-    await reopened.click('#check');
-    await reopened.waitForSelector('#key');
+    await reopened.getByRole('heading', { name: 'Welcome to Spellit' }).waitFor();
+    assert(await reopened.isHidden('#compose'));
+    if (process.env.SCREENSHOTS) await reopened.screenshot({ animations: 'disabled', path: path.join(process.env.SCREENSHOTS, 'onboarding.png') });
+    await reopened.fill('#key', 'sk-test-onboarding');
+    await reopened.click('#settings');
     assert(await reopened.isChecked('#settingsLive'));
+    assert(await reopened.isHidden('#openai'));
     await reopened.click('#close');
+    assert.equal(await reopened.inputValue('#key'), 'sk-test-onboarding');
+    await reopened.click('#save');
+    await reopened.getByText(/You’re all set/).waitFor();
+    assert(await reopened.isVisible('#draft'));
+    assert(await reopened.isHidden('#onboarding'));
+    assert.equal(await reopened.inputValue('#key'), '');
+    assert(await reopened.evaluate(async () => !JSON.stringify(await chrome.storage.local.get()).includes('sk-test')));
     assert.deepEqual(await reopened.locator('#usage dd').allTextContents(), ['2,468', '356', '$0.000425']);
     assert(await reopened.evaluate(async () => !(await chrome.storage.local.get('apiKey')).apiKey));
     await reopened.evaluate(() => { navigator.clipboard.writeText = async value => { window.copied = value; }; });

@@ -1,4 +1,4 @@
-import { checkWriting, inlineEdit, preferences } from './checker.js';
+import { checkWriting, inlineEdit, loadPreferences } from './checker.js';
 import { credential } from './keychain.js';
 import { recordDocsFix } from './diagnostics.js';
 
@@ -40,7 +40,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 
 async function liveSettings() {
   await storageReady;
-  return chrome.storage.local.get({ ...preferences, account: null });
+  const { account } = await chrome.storage.local.get('account');
+  return { ...await loadPreferences(), account };
 }
 
 const site = url => url.startsWith(editors[0]) ? 'docs' : 'gmail';
@@ -49,7 +50,7 @@ function editorSettings(url, settings) {
 }
 
 chrome.storage.local.onChanged.addListener(async changes => {
-  const all = changes.live || changes.account || changes.types || changes.dictionary || changes.style || changes.sensitivity;
+  const all = changes.live || changes.account || changes.types || changes.dictionary || changes.targets || changes.strength;
   if (!all && !changes.docs && !changes.gmail) return;
   const settings = await liveSettings();
   const tabs = await chrome.tabs.query({ url: editors.map(url => url + '*') });
@@ -72,7 +73,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (!enabled || message.type === 'status' || (!live && !message.manual)) return reply({ enabled, live });
     const text = message.text;
     if (typeof text !== 'string' || text.length > 4000) return reply({ edits: [] });
-    const { edits, skipped } = await checkWriting(text, settings.account, new AbortController().signal, () => {}, settings);
+    const { edits, skipped } = await checkWriting(text, settings.account, new AbortController().signal, () => {},
+      { ...settings, target: settings.targets[site(sender.url)] });
     reply({ edits: edits.map(inlineEdit), skipped });
   }).catch(error => reply({ error: error.message }));
   return true;

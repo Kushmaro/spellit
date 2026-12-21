@@ -28,11 +28,16 @@ async function run() {
         if (host !== 'com.kushmaro.spellit' || message.action !== 'proofread') throw Error();
         const text = message.body.input;
         self.inputs.push(text);
+        self.instructions = message.body.instructions;
         if (self.delay) await new Promise(resolve => { self.resume = resolve; });
         const edits = [
           { original: 'go', replacement: 'goes', category: 'Grammar', reason: 'Use the singular verb.' },
           { original: 'hom', replacement: 'home', category: 'Spelling', reason: 'Add the final e.' }
         ].filter(e => text.split(' ').includes(e.original));
+        if (text.includes('You never go')) edits.push({ original: 'You never go hom early!',
+          replacement: 'I would love you to come home earlier.', category: 'Tone', reason: 'Too accusatory: softened.' });
+        if (text.includes('You never listen')) edits.push({ original: 'You never listen and this is awful!',
+          replacement: 'I feel unheard and would like to fix this.', category: 'Tone', reason: 'Use a calmer opening.' });
         return { status: 200, data: { status: 'completed', usage: { input_tokens: 120, output_tokens: 24 },
           output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ edits }) }] }] } };
       };
@@ -197,6 +202,37 @@ async function run() {
     await page.keyboard.press('Meta+s');
     await marks.first().waitFor();
     assert.deepEqual(await marks.evaluateAll(nodes => nodes.map(n => n.ariaLabel)), ['Spelling · hom']);
+
+    // A softer tone replaces a whole sentence, not one word.
+    await sw.evaluate(() => chrome.storage.local.set({
+      types: ['Spelling', 'Tone'], targets: { docs: 'Technical', gmail: 'Email' }
+    }));
+    await page.waitForTimeout(150);
+    await select('#line');
+    await page.keyboard.type('You never listen and this is awful! Send it Friday.');
+    await marks.first().waitFor();
+    assert.match(await marks.first().getAttribute('aria-label'), /^Tone · You never listen/);
+    assert.match(await sw.evaluate(() => self.instructions), /target voice is an email/);
+    await marks.first().hover();
+    await popup.locator('ins').waitFor();
+    assert.match(await popup.locator('.fix').textContent(), /^I feel unheard and would like to fix this\./);
+    await page.keyboard.press('Meta+s');
+    await page.waitForFunction(() => document.getElementById('line').innerText ===
+      'I feel unheard and would like to fix this. Send it Friday.');
+
+    // Dismissing a rewrite keeps the spelling fix that it covered.
+    await select('#line');
+    await page.keyboard.type('You never go hom early!');
+    await marks.first().waitFor();
+    assert.match((await marks.evaluateAll(nodes => nodes.map(n => n.ariaLabel))).join(), /^Tone · [^,]+$/);
+    await marks.first().click();
+    await page.keyboard.press('Meta+d');
+    await page.locator('#spellit-inline [aria-label="Spelling · hom"]').waitFor();
+    assert.equal(await marks.count(), 1);
+    await marks.first().click();
+    await page.keyboard.press('Meta+s');
+    await page.waitForFunction(() => document.getElementById('line').innerText === 'You never go home early!');
+    await marks.first().waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
     console.log('Gmail live checks, exclusions, formatting, undo, usage, draft isolation and stale results passed.');
   } finally { await b.close(); }

@@ -1,4 +1,4 @@
-import { checkWriting, LIMIT, preferences, revisedText } from './checker.js';
+import { checkWriting, LIMIT, loadPreferences, preferences, revisedText, uncovered } from './checker.js';
 import { readSelection, replaceSelection } from './docs.js';
 import { credential } from './keychain.js';
 import { formatCost } from './usage.js';
@@ -9,7 +9,7 @@ await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const $ = selector => document.querySelector(selector);
 const draft = $('#draft');
 const settings = $('dialog');
-const prefs = await chrome.storage.local.get(preferences);
+const prefs = await loadPreferences();
 let source = null;
 let review = null;
 let request = null;
@@ -30,13 +30,10 @@ function updateDraft() {
   $('#import').disabled = !!request;
   draft.readOnly = !!request;
   $('#cancel').hidden = !request;
-  $('#check').disabled = !!request || (connected && (!count || draft.value.length > LIMIT));
+  $('#check').disabled = !!request || !count || draft.value.length > LIMIT;
   $('#check').setAttribute('aria-busy', String(!!request));
   $('#settings').disabled = !!request;
-  $('#action').textContent = request ? 'Checking…' : connected ? 'Check writing' : 'Connect OpenAI';
-  $('#privacy').textContent = connected
-    ? 'Powered by OpenAI · GPT-6 Luna'
-    : 'Use your own API key to check writing with GPT-6 Luna.';
+  $('#action').textContent = request ? 'Checking…' : 'Check writing';
   if (draft.value.length > LIMIT) feedback('Choose up to 40,000 characters for each check.', true);
 }
 
@@ -48,14 +45,23 @@ function updateLive() {
   $('#liveLabel').textContent = sites ? 'Check as I type in ' + sites.replace('Google Docs', 'Docs') : 'Check as I type';
   $('#live').disabled = $('#settingsLive').disabled = !sites;
   $('#live').checked = $('#settingsLive').checked = !!sites && live;
-  $('#liveInfo').textContent = !connected ? 'Connect OpenAI to check your writing.'
-    : !sites ? 'Enable a website in Settings to use inline checks and shortcuts.' : live
+  $('#liveInfo').textContent = !sites ? 'Enable a website in Settings to use inline checks and shortcuts.' : live
     ? 'Edited text goes to OpenAI after a pause. Hover over a purple underline to review a fix. Press ⌘S to check now.'
     : 'Automatic checks are off. Press ⌘S in ' + sites + ' to check a paragraph.';
 }
 $('#live').onchange = $('#settingsLive').onchange = event => chrome.storage.local.set({ live: event.target.checked });
 
-const typeInputs = [...document.querySelectorAll('#suggestionTypes input')];
+const typeInputs = [...document.querySelectorAll('#suggestionTypes [type=checkbox]')];
+const strengthInputs = [...document.querySelectorAll('#suggestionTypes [type=range]')];
+const targetInputs = [...document.querySelectorAll('#writing select')];
+function showStrength(input) {
+  const label = {
+    Clarity: ['Only confusing', 'Wordy too', 'Polish everything'],
+    Tone: ['Only hostile', 'Clear mismatches', 'Polish everything']
+  }[input.name][input.value - 1];
+  input.nextElementSibling.textContent = label;
+  input.setAttribute('aria-valuetext', label);
+}
 function showPreferences() {
   updateLive();
   for (const id of ['docs', 'gmail']) $('#' + id).checked = prefs[id];
@@ -63,15 +69,15 @@ function showPreferences() {
     input.checked = prefs.types.includes(input.value);
     input.disabled = input.checked && prefs.types.length === 1;
   }
+  for (const input of strengthInputs) {
+    input.value = prefs.strength[input.name];
+    input.disabled = !prefs.types.includes(input.name);
+    showStrength(input);
+  }
   $('#typeStatus').textContent = prefs.types.length === typeInputs.length ? 'All types' : prefs.types.join(', ');
-  $('#style').value = prefs.style;
-  $('#sensitivity').value = prefs.sensitivity;
-  $('#writingStatus').textContent = $('#style').selectedOptions[0].text + ' · ' + prefs.sensitivity;
-  $('#sensitivityInfo').textContent = {
-    Essential: 'Flag only clear mistakes and skip optional edits.',
-    Balanced: 'Catch mistakes and flag wording that gets in the way.',
-    Thorough: 'Include subtle issues and useful refinements.'
-  }[prefs.sensitivity];
+  for (const input of targetInputs) input.value = prefs.targets[input.name];
+  const [docs, gmail] = targetInputs.map(input => input.selectedOptions[0].text);
+  $('#writingStatus').textContent = docs === gmail ? docs : 'Docs: ' + docs + ' · Gmail: ' + gmail;
 }
 
 function showDictionary() {
@@ -93,8 +99,15 @@ function showDictionary() {
   }));
 }
 $('#websites').onchange = ({ target }) => chrome.storage.local.set({ [target.id]: target.checked });
-$('#writing').onchange = ({ target }) => chrome.storage.local.set({ [target.id]: target.value });
-$('#suggestionTypes').onchange = () => {
+$('#writing').onchange = ({ target }) => chrome.storage.local.set({ targets: { ...prefs.targets, [target.name]: target.value } });
+// Saving clears inline results in open tabs, so wait until the drag ends.
+$('#suggestionTypes').oninput = ({ target }) => {
+  if (target.type === 'range') showStrength(target);
+};
+$('#suggestionTypes').onchange = ({ target }) => {
+  if (target.type === 'range') {
+    return chrome.storage.local.set({ strength: { ...prefs.strength, [target.name]: Number(target.value) } });
+  }
   const types = typeInputs.filter(input => input.checked).map(input => input.value);
   if (!types.length) return showPreferences();
   chrome.storage.local.set({ types });
@@ -114,8 +127,27 @@ $('#addTerm').onsubmit = async event => {
 };
 $('#term').oninput = () => { $('#termInfo').textContent = ''; };
 
+// Until a key is saved, onboarding replaces the main screen and borrows the
+// key form from Settings.
+function showView() {
+  $('#review').hidden = $('footer').hidden = !review;
+  $('#onboarding').hidden = connected || !!review;
+  $('#compose').hidden = !connected || !!review;
+  $('#usage').hidden = !$('#onboarding').hidden;
+}
+
+function showWelcome(saved) {
+  $('#welcome').textContent = saved ? 'Reconnect Spellit' : 'Welcome to Spellit';
+  $('#intro').textContent = saved
+    ? 'Spellit couldn’t reach your saved key. Fix the problem below and reopen the panel, or enter the key again.'
+    : 'Spellit checks your writing with your own OpenAI API key. Add it to get started.';
+}
+
 function setConnected(value) {
   connected = value;
+  $(value ? '#openai' : '#onboarding').append($('#connect'));
+  $('#openai').hidden = !value;
+  showView();
   $('#keyStatus').textContent = value ? 'Connected · GPT-6 Luna' : 'Not connected';
   $('#forget').hidden = !value;
   $('#save').textContent = value ? 'Update key' : 'Save key';
@@ -126,40 +158,45 @@ function setConnected(value) {
   updateDraft();
 }
 
-function openSettings(connect = false) {
+function openSettings() {
   for (const section of settings.querySelectorAll('details')) section.open = false;
-  $('#openai').open = connect || !$('#keyError').hidden;
   settings.showModal();
   settings.scrollTop = 0;
-  if (connect) $('#key').focus();
 }
-$('#settings').onclick = () => openSettings();
+$('#settings').onclick = openSettings;
 settings.addEventListener('toggle', event => {
   const section = event.target;
   if (section.matches('details[open]')) section.scrollIntoView({ block: 'nearest' });
 }, true);
 $('#close').onclick = () => settings.close();
 settings.onclose = () => {
-  $('#key').value = $('#term').value = $('#termInfo').textContent = '';
+  if (connected) $('#key').value = '';
+  $('#term').value = $('#termInfo').textContent = '';
 };
 async function updateKey(action) {
+  const onboarding = !connected;
   $('#keyError').hidden = true;
   $('#save').disabled = $('#forget').disabled = true;
   try {
     const active = await credential(action, action === 'save' ? $('#key').value : undefined);
     setConnected(active);
     if (action !== 'status') {
+      showWelcome(false);
+      $('#key').value = '';
       settings.close();
-      feedback(active ? 'Key saved in macOS Keychain.' : 'Key removed.');
+      feedback(!active ? 'Key removed.' : onboarding
+        ? 'You’re all set. Start typing in Google Docs or Gmail, or check a passage here.' : 'Key saved in macOS Keychain.');
     }
   } catch (error) {
     const { apiKey, account } = await chrome.storage.local.get(['apiKey', 'account']);
-    if (action === 'status') setConnected(false);
+    if (action === 'status') {
+      setConnected(false);
+      showWelcome(!!(apiKey || account));
+    }
     const warning = apiKey ? 'Your previous key is still in Chrome storage. ' : '';
     $('#forget').hidden = !apiKey && !account;
     $('#keyError').textContent = warning + error.message;
     $('#keyError').hidden = false;
-    if (!settings.open) feedback(warning + error.message, true);
   } finally {
     $('#save').disabled = $('#forget').disabled = false;
   }
@@ -211,10 +248,12 @@ chrome.storage.local.onChanged.addListener(changes => {
     if (changes.dictionary) showDictionary();
   }
 });
-const stored = await chrome.storage.local.get('usage');
+const stored = await chrome.storage.local.get(['usage', 'account']);
 showUsage(stored.usage);
 showPreferences();
 showDictionary();
+// Keychain can take a moment or prompt. Start from the saved account.
+setConnected(!!stored.account);
 await updateKey('status');
 
 draft.oninput = () => {
@@ -241,19 +280,16 @@ $('#import').onclick = async () => {
 };
 
 $('#check').onclick = async () => {
-  if (!connected) return openSettings(true);
   request = new AbortController();
   feedback();
   updateDraft();
   try {
     const { account } = await chrome.storage.local.get('account');
-    if (!account) return openSettings(true);
     review = await checkWriting(draft.value, account, request.signal, (part, total) => {
       if (total > 1) $('#action').textContent = 'Checking ' + part + ' of ' + total + '…';
-    }, prefs);
+    }, { ...prefs, target: prefs.targets[source?.app === 'Gmail' ? 'gmail' : 'docs'] });
     history = [];
-    $('#compose').hidden = true;
-    $('#review').hidden = false;
+    showView();
     render();
     window.scrollTo(0, 0);
   } catch (error) {
@@ -289,7 +325,8 @@ function suggestion(edit) {
 
 function render() {
   feedback();
-  const { edits, skipped } = review;
+  const { skipped } = review;
+  const edits = uncovered(review.edits);
   const pending = edits.filter(edit => !edit.decision);
   const preview = $('#preview');
   const list = $('#suggestions');
@@ -298,13 +335,13 @@ function render() {
   list.replaceChildren();
   let cursor = 0;
   for (const edit of edits) {
+    // Leave dismissed text in place, since a covered fix may follow inside it.
+    if (edit.decision === 'dismissed') continue;
     preview.append(draft.value.slice(cursor, edit.start));
     if (edit.decision === 'accepted') {
       const insert = document.createElement('ins');
       insert.textContent = edit.replacement;
       preview.append(insert);
-    } else if (edit.decision === 'dismissed') {
-      preview.append(edit.original);
     } else {
       const item = suggestion(edit);
       list.append(item);
@@ -331,7 +368,6 @@ function render() {
   $('#acceptAll').hidden = !pending.length;
   $('#acceptAll').onclick = () => decide(pending, 'accepted');
   $('#undo').disabled = !history.length;
-  $('footer').hidden = false;
   $('#replace').hidden = $('#format').hidden = !source;
   $('#replace').disabled = !source || revisedText(draft.value, edits) === source.original;
   $('#copy').className = source ? 'secondary' : 'primary';
@@ -345,8 +381,7 @@ $('#edit').onclick = () => {
   draft.value = revisedText(draft.value, review.edits);
   review = null;
   history = [];
-  $('#review').hidden = $('footer').hidden = true;
-  $('#compose').hidden = false;
+  showView();
   $('#suggestions').replaceChildren();
   $('#preview').replaceChildren();
   $('#acceptAll').onclick = null;
