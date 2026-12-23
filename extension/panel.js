@@ -3,6 +3,7 @@ import { readSelection, replaceSelection } from './docs.js';
 import { credential } from './keychain.js';
 import { formatCost } from './usage.js';
 import { clearDiagnostics } from './diagnostics.js';
+import { ids, optional, patterns, sites } from './sites.js';
 
 await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
@@ -37,22 +38,38 @@ function updateDraft() {
   if (draft.value.length > LIMIT) feedback('Choose up to 40,000 characters for each check.', true);
 }
 
+const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 function updateLive() {
-  const { docs, gmail, live } = prefs;
-  const sites = [docs && 'Google Docs', gmail && 'Gmail'].filter(Boolean).join(' and ');
-  $('#siteStatus').textContent = sites || 'Inline checks off';
-  $('#liveStatus').textContent = sites ? 'Automatic checks on enabled sites' : 'Enable a website below';
-  $('#liveLabel').textContent = sites ? 'Check as I type in ' + sites.replace('Google Docs', 'Docs') : 'Check as I type';
-  $('#live').disabled = $('#settingsLive').disabled = !sites;
-  $('#live').checked = $('#settingsLive').checked = !!sites && live;
-  $('#liveInfo').textContent = !sites ? 'Enable a website in Settings to use inline checks and shortcuts.' : live
+  const { live } = prefs;
+  const on = ids.filter(id => prefs[id]);
+  const names = list.format(on.map(id => sites[id].name));
+  $('#siteStatus').textContent = names || 'Inline checks off';
+  $('#liveStatus').textContent = names ? 'Automatic checks on enabled sites' : 'Enable a website below';
+  $('#liveLabel').textContent = names ? 'Check as I type in ' + list.format(on.map(id => sites[id].short ?? sites[id].name)) : 'Check as I type';
+  $('#live').disabled = $('#settingsLive').disabled = !names;
+  $('#live').checked = $('#settingsLive').checked = !!names && live;
+  $('#liveInfo').textContent = !names ? 'Enable a website in Settings to use inline checks and shortcuts.' : live
     ? 'Edited text goes to OpenAI after a pause. Hover over a purple underline to review a fix. Press ⌘S to check now.'
-    : 'Automatic checks are off. Press ⌘S in ' + sites + ' to check a paragraph.';
+    : 'Automatic checks are off. Press ⌘S in ' + names + ' to check a paragraph.';
 }
 $('#live').onchange = $('#settingsLive').onchange = event => chrome.storage.local.set({ live: event.target.checked });
 
 const typeInputs = [...document.querySelectorAll('#suggestionTypes [type=checkbox]')];
 const strengthInputs = [...document.querySelectorAll('#suggestionTypes [type=range]')];
+for (const id of ids) {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  label.className = 'row live';
+  Object.assign(input, { id, className: 'push', type: 'checkbox' });
+  input.setAttribute('role', 'switch');
+  label.append(sites[id].name, input);
+  $('#siteList').append(label);
+  const target = $('#target').content.firstElementChild.cloneNode(true);
+  target.querySelector('label').textContent = 'In ' + sites[id].name;
+  target.querySelector('label').htmlFor = target.querySelector('select').id = id + 'Target';
+  target.querySelector('select').name = id;
+  $('#targetList').append(target);
+}
 const targetInputs = [...document.querySelectorAll('#writing select')];
 function showStrength(input) {
   const label = {
@@ -64,7 +81,7 @@ function showStrength(input) {
 }
 function showPreferences() {
   updateLive();
-  for (const id of ['docs', 'gmail']) $('#' + id).checked = prefs[id];
+  for (const id of ids) $('#' + id).checked = prefs[id];
   for (const input of typeInputs) {
     input.checked = prefs.types.includes(input.value);
     input.disabled = input.checked && prefs.types.length === 1;
@@ -75,9 +92,12 @@ function showPreferences() {
     showStrength(input);
   }
   $('#typeStatus').textContent = prefs.types.length === typeInputs.length ? 'All types' : prefs.types.join(', ');
-  for (const input of targetInputs) input.value = prefs.targets[input.name];
-  const [docs, gmail] = targetInputs.map(input => input.selectedOptions[0].text);
-  $('#writingStatus').textContent = docs === gmail ? docs : 'Docs: ' + docs + ' · Gmail: ' + gmail;
+  const shown = targetInputs.filter(input => {
+    input.value = prefs.targets[input.name];
+    return !(input.closest('div:has(> label)').hidden = optional.includes(input.name) && !prefs[input.name]);
+  }).map(input => [sites[input.name].short ?? sites[input.name].name, input.selectedOptions[0].text]);
+  $('#writingStatus').textContent = new Set(shown.map(([, target]) => target)).size === 1 ? shown[0][1]
+    : shown.length > 2 ? 'Set for each website' : shown.map(pair => pair.join(': ')).join(' · ');
 }
 
 function showDictionary() {
@@ -98,7 +118,17 @@ function showDictionary() {
     return item;
   }));
 }
-$('#websites').onchange = ({ target }) => chrome.storage.local.set({ [target.id]: target.checked });
+$('#websites').onchange = async ({ target }) => {
+  const { id, checked } = target;
+  $('#siteInfo').textContent = '';
+  // Chrome only shows its access prompt in direct response to the click.
+  if (checked && optional.includes(id) && !await chrome.permissions.request({ origins: patterns(id) }).catch(() => false)) {
+    target.checked = false;
+    $('#siteInfo').textContent = 'Chrome didn’t allow access to ' + sites[id].name + ', so it stays off.';
+    return;
+  }
+  chrome.storage.local.set({ [id]: checked });
+};
 $('#writing').onchange = ({ target }) => chrome.storage.local.set({ targets: { ...prefs.targets, [target.name]: target.value } });
 // Saving clears inline results in open tabs, so wait until the drag ends.
 $('#suggestionTypes').oninput = ({ target }) => {
@@ -171,7 +201,7 @@ settings.addEventListener('toggle', event => {
 $('#close').onclick = () => settings.close();
 settings.onclose = () => {
   if (connected) $('#key').value = '';
-  $('#term').value = $('#termInfo').textContent = '';
+  $('#term').value = $('#termInfo').textContent = $('#siteInfo').textContent = '';
 };
 async function updateKey(action) {
   const onboarding = !connected;
@@ -287,7 +317,7 @@ $('#check').onclick = async () => {
     const { account } = await chrome.storage.local.get('account');
     review = await checkWriting(draft.value, account, request.signal, (part, total) => {
       if (total > 1) $('#action').textContent = 'Checking ' + part + ' of ' + total + '…';
-    }, { ...prefs, target: prefs.targets[source?.app === 'Gmail' ? 'gmail' : 'docs'] });
+    }, { ...prefs, target: prefs.targets[source?.site ?? 'docs'] });
     history = [];
     showView();
     render();
@@ -400,11 +430,11 @@ $('#replace').onclick = async () => {
   $('#review').inert = true;
   $('#replace').disabled = true;
   try {
-    const app = source.app;
+    const { site, app } = source;
     await replaceSelection(source, revisedText(draft.value, review.edits));
     source = null;
     render();
-    feedback(app === 'Gmail' ? 'Edit sent to Gmail. Check your draft.' :
+    feedback(site !== 'docs' ? 'Edit sent to ' + app + '. Check your draft.' :
       'Edit sent to Docs. Check the document. If unchanged, copy and paste the revision.');
   } catch (error) {
     $('#replace').disabled = false;

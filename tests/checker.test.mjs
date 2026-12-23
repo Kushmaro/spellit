@@ -222,11 +222,12 @@ test('upgrades sensitivity, style and types once, then respects turning Tone off
     set: async fields => Object.assign(store, fields),
     remove: async keys => { for (const key of keys) delete store[key]; }
   } };
+  const added = { linkedin: 'Social', github: 'Technical', notion: 'Original' };
   store = { sensitivity: 'Thorough', style: 'Professional', types: ['Spelling', 'Grammar'] };
   let prefs = await loadPreferences();
   assert.deepEqual(prefs.strength, { Clarity: 3, Tone: 2 });
   assert.deepEqual(prefs.types, ['Spelling', 'Grammar', 'Tone']);
-  assert.deepEqual(prefs.targets, { docs: 'Business', gmail: 'Business' });
+  assert.deepEqual(prefs.targets, { docs: 'Business', gmail: 'Business', ...added });
   assert(!('sensitivity' in store) && !('style' in store));
   store.types = ['Spelling'];
   prefs = await loadPreferences();
@@ -235,14 +236,14 @@ test('upgrades sensitivity, style and types once, then respects turning Tone off
   store = { strength: { Clarity: 1, Tone: 3 }, style: 'Technical', types: ['Spelling'] };
   prefs = await loadPreferences();
   assert.deepEqual([prefs.strength, prefs.types, prefs.targets],
-    [{ Clarity: 1, Tone: 3 }, ['Spelling'], { docs: 'Technical', gmail: 'Technical' }]);
+    [{ Clarity: 1, Tone: 3 }, ['Spelling'], { docs: 'Technical', gmail: 'Technical', ...added }]);
   // Early 1.10 builds had five levels for every type.
   store = { strength: { Spelling: 2, Grammar: 3, Punctuation: 3, Clarity: 4, Tone: 5 }, targets: { docs: 'Email', gmail: 'Casual' }, types: ['Tone'] };
   prefs = await loadPreferences();
-  assert.deepEqual([prefs.strength, prefs.types, prefs.targets], [{ Clarity: 2, Tone: 3 }, ['Tone'], { docs: 'Email', gmail: 'Casual' }]);
+  assert.deepEqual([prefs.strength, prefs.types, prefs.targets], [{ Clarity: 2, Tone: 3 }, ['Tone'], { docs: 'Email', gmail: 'Casual', ...added }]);
   store = {};
   prefs = await loadPreferences();
-  assert.deepEqual(prefs.targets, { docs: 'Original', gmail: 'Original' });
+  assert.deepEqual(prefs.targets, { docs: 'Original', gmail: 'Original', ...added });
   assert.equal(prefs.types.length, 5);
   assert(Object.values(prefs.strength).every(level => level === 2));
 });

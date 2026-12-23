@@ -1,4 +1,5 @@
 import { native } from './keychain.js';
+import { ids, sites } from './sites.js';
 import { recordUsage } from './usage.js';
 
 export const MODEL = 'gpt-6-luna';
@@ -19,6 +20,7 @@ const targets = {
   Business: 'a business document. Confident, concise and neutral, without hype, slang or needless hedging.',
   Technical: 'a technical document. Precise, plain and impersonal. Preserve identifiers, acronyms and terminology.',
   Academic: 'academic writing. Formal, with precise and measured claims. Preserve citations and genuine uncertainty.',
+  Social: 'a social media post, comment or direct message. Personable, specific and plain-spoken, without clickbait, bragging or corporate jargon.',
   Persuasive: 'persuasive writing. Energetic, specific and concrete, without empty superlatives or pressure.'
 };
 // Clarity and Tone are matters of taste, so each has three strengths. Words
@@ -36,9 +38,9 @@ const strengths = {
   ]
 };
 export const preferences = {
-  types: Object.keys(checks), targets: { docs: 'Original', gmail: 'Original' }, dictionary: [],
+  types: Object.keys(checks), targets: Object.fromEntries(ids.map(id => [id, sites[id].target])), dictionary: [],
   strength: { Clarity: 2, Tone: 2 },
-  docs: true, gmail: true, live: true
+  ...Object.fromEntries(ids.map(id => [id, !sites[id].script])), live: true
 };
 
 // Before 1.10, one style and one sensitivity covered everything and Tone
@@ -64,7 +66,9 @@ export async function loadPreferences() {
     });
     await chrome.storage.local.remove(['sensitivity', 'style']);
   });
-  return chrome.storage.local.get(preferences);
+  const stored = await chrome.storage.local.get(preferences);
+  // Profiles saved before a site was added have no target for it.
+  return { ...stored, targets: { ...preferences.targets, ...stored.targets } };
 }
 
 const toneRules = `Change tone only through Tone edits. Insults, contempt, threats and hostility toward people are a problem at every strength and in every target voice, including the writer’s own. For everything else, the Tone strength above decides what counts as a problem. If text falls short of it, return no Tone edit, even if you could improve the wording. Politely declining, disagreeing or stating a problem is not harsh.
