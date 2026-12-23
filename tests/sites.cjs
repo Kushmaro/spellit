@@ -8,7 +8,7 @@ const path = require('node:path');
 const style = '<!doctype html><style>body{font:16px/1.6 Arial} .box{width:420px;padding:12px;margin:12px;border:1px solid grey}</style>';
 const fixtures = {
   'www.linkedin.com': style + `<input id="search">
-    <div id="post" class="box ql-editor" contenteditable="true" role="textbox"><p><a href="/in/sam-go" contenteditable="false">Sam go</a> start</p></div>
+    <div id="post" class="box ql-editor" contenteditable="true" role="textbox"><p><a href="/in/sam-go" contenteditable="false">Sam go</a> start</p><p id="plain">Sam go</p></div>
     <div id="host"></div><script>
       document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
         '<div id="message" style="width:400px" contenteditable="true" role="textbox"><p><br></p></div>';
@@ -20,6 +20,8 @@ const fixtures = {
       <div data-content-editable-leaf="true" contenteditable="true" id="one">First block</div>
       <div data-content-editable-leaf="true" contenteditable="true" id="two">Second</div>
       <div class="notion-code-block"><div data-content-editable-leaf="true" contenteditable="true" id="code">run</div></div>
+      <div data-content-editable-leaf="true" contenteditable="true" id="math">Here <span class="notion-text-equation-token" contenteditable="false">x+y</span> <b id="after">we</b></div>
+      <div data-content-editable-leaf="true" contenteditable="true" id="other">Someone else</div>
     </div></div>`
 };
 
@@ -92,15 +94,38 @@ async function run() {
     // LinkedIn: never touch a mention, and reach editors inside shadow roots.
     await linkedin.bringToFront();
     await linkedin.fill('#search', 'Private search');
-    await linkedin.click('#post');
-    await linkedin.keyboard.press('Meta+ArrowDown');
-    await linkedin.keyboard.press('End');
+    const cursor = (page, selector) => page.evaluate(selector => {
+      const node = document.querySelector(selector);
+      node.closest('[role=textbox]').focus();
+      getSelection().selectAllChildren(node);
+      getSelection().collapseToEnd();
+    }, selector);
+    await cursor(linkedin, '#post p');
     await linkedin.keyboard.type(' hom');
     const marks = page => page.locator(overlay + ' .line');
     await marks(linkedin).first().waitFor();
     assert.deepEqual(await take(), ['Sam go start hom']);
     assert.match(await sw.evaluate(() => self.instructions), /social media post/);
     assert.deepEqual(await marks(linkedin).evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label'))), ['Spelling · hom']);
+    // The same words without a mention can be fixed, but not where they are one.
+    await cursor(linkedin, '#plain');
+    await linkedin.keyboard.type(' start hom');
+    await marks(linkedin).nth(2).waitFor();
+    assert.deepEqual(await marks(linkedin).evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label'))),
+      ['Spelling · hom', 'Grammar · go', 'Spelling · hom']);
+    await take();
+    // Replacing a selection from the panel must not flatten a mention.
+    const swap = async selector => {
+      await linkedin.evaluate(selector => getSelection().selectAllChildren(document.querySelector(selector)), selector);
+      return sw.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ url: 'https://www.linkedin.com/*' });
+        const { pageId, result: original } = await chrome.tabs.sendMessage(tab.id, { type: 'selection' });
+        return (await chrome.tabs.sendMessage(tab.id, { type: 'selection', pageId, change: { original, replacement: 'Sam starts' } })).result;
+      });
+    };
+    assert.equal(await swap('#post p'), 'locked');
+    assert.equal(await linkedin.locator('#post a').count(), 1);
+    assert.equal(await swap('#plain'), 'sent');
     await linkedin.locator('#message').click();
     await linkedin.keyboard.type('We go');
     await marks(linkedin).first().waitFor();
@@ -117,7 +142,8 @@ async function run() {
     await github.waitForTimeout(1400);
     assert.deepEqual(await take(), []);
     await github.click('#comment');
-    await github.evaluate(() => { document.getElementById('comment').value = '```\nlet go = 1\n```\n> They go\n<!-- go -->\n'; });
+    await github.evaluate(() => { window.before = '```\nlet go = 1\n```\n> They go\n<!-- go -->\n'; });
+    await github.evaluate(() => { document.getElementById('comment').value = window.before; });
     await github.keyboard.press('Meta+ArrowDown');
     await github.keyboard.type('She go hom');
     await marks(github).nth(1).waitFor();
@@ -141,6 +167,20 @@ async function run() {
     await github.waitForFunction(() => document.getElementById('comment').value.endsWith('\nShe go hom'));
     await take();
 
+    // Only prose is ever eligible: change every line at once and see what is sent.
+    const eligible = async lines => {
+      await github.evaluate(() => { document.getElementById('comment').value = ''; });
+      await github.click('#comment');
+      await github.keyboard.insertText(lines.join('\n'));
+      await github.waitForTimeout(1700);
+      return take();
+    };
+    assert.deepEqual(await eligible(['- ~~~js', '  list code', '  ~~~', 'After list']), ['After list']);
+    assert.deepEqual(await eligible(['Name | Value', '--- | ---', 'cell | cell', 'bare cell', '', 'After table']), ['After table']);
+    assert.deepEqual(await eligible(['    indented code', '', '- top', '    - nested item', 'Use ```code``` here']),
+      ['- top', '    - nested item', 'Use ```code``` here']);
+    assert.deepEqual(await eligible(['````', '```', 'still code', '````', 'One | two']), ['One | two']);
+
     // Notion: check only the edited block, keep marks between blocks, skip code.
     await notion.bringToFront();
     const put = (id, text) => notion.evaluate(([id, text]) => {
@@ -156,6 +196,8 @@ async function run() {
       event.preventDefault();
       const { anchorNode: node, anchorOffset: at } = getSelection();
       node.insertData(at, event.data);
+      // A collaborator changes another block at the same moment.
+      document.getElementById('other').firstChild.data += '!';
       getSelection().collapse(node, at + event.data.length);
     }));
     await put('code', ' go');
@@ -167,12 +209,24 @@ async function run() {
     await put('one', ' hom');
     await marks(notion).nth(2).waitFor();
     assert.deepEqual(await take(), ['First block hom']);
+    await put('after', ' go');
+    await marks(notion).nth(3).waitFor();
+    assert.deepEqual(await take(), ['Here [equation] we go']);
     await notion.evaluate(() => { window.native = true; });
     await marks(notion).first().hover();
     await notion.locator(overlay + ' ins').waitFor();
     await notion.keyboard.press('Meta+s');
     await notion.waitForFunction(() => document.getElementById('one').innerText === 'First block home');
     assert.equal(await notion.innerText('#two'), 'Second go hom');
+
+    // Losing access outside Spellit stops the site's open editors.
+    await sw.evaluate(async () => {
+      for (const tab of await chrome.tabs.query({})) chrome.tabs.sendMessage(tab.id, { type: 'revoked', app: 'GitHub' }).catch(() => {});
+    });
+    await github.bringToFront();
+    assert.deepEqual(await eligible(['They go']), []);
+    assert(await marks(notion).count());
+    await notion.bringToFront();
 
     // Turning a site off stops it in open tabs and new ones.
     await panel.locator('#notion').click();

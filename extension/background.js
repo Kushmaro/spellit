@@ -48,7 +48,16 @@ function syncSites() {
   });
 }
 chrome.runtime.onStartup.addListener(syncSites);
-chrome.permissions.onRemoved.addListener(syncSites);
+// Without access, Chrome hides which tabs belong to a site. Tell every tab,
+// and the site's own editors stop.
+chrome.permissions.onRemoved.addListener(async () => {
+  await syncSites();
+  const revoked = [];
+  for (const id of optional) if (!await granted(id)) revoked.push(sites[id].name);
+  for (const tab of await chrome.tabs.query({})) {
+    for (const app of revoked) chrome.tabs.sendMessage(tab.id, { type: 'revoked', app }).catch(() => {});
+  }
+});
 
 // On update, migrate even when the panel is closed. If the helper is
 // unavailable the panel will retry and explain how to finish migration.

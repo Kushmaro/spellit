@@ -5,5 +5,6 @@ if (['www.notion.so', 'app.notion.com'].includes(location.hostname)) createSpell
   editor: '.notion-page-content',
   blocks: '[contenteditable="true"][data-content-editable-leaf="true"]',
   excluded: '.notion-code-block, .notion-equation-block, [aria-hidden="true"], [hidden], script, style',
-  locked: '[contenteditable="false"], .notion-text-equation-token'
+  equations: '.notion-text-equation-token',
+  locked: '[contenteditable="false"]'
 });

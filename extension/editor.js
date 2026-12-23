@@ -4,7 +4,8 @@
 //   excluded  selector for content that is never read
 //   blocks    optional selector for the editable paragraphs within a draft
 //   locked    optional selector for text to read but never change
-function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, locked }) {
+//   equations optional selector for inline content to send as a placeholder
+function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, locked, equations }) {
   if (globalThis.spellitActive) return;
   globalThis.spellitActive = true;
   const { marks, close, notice, underline, shortcut, proofread, visible, remember, accepted,
@@ -41,25 +42,37 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
 
   // Markdown in a text area. Each line is a paragraph. Skip fenced code,
   // quotes, tables and HTML comments, but never join text around them.
+  const listMark = '(?:[-*+]|\\d+[.)])[ \\t]+';
+  const fenceStart = new RegExp('^\\s*(?:' + listMark + ')*(`{3,}(?=[^`]*$)|~{3,})');
+  const indentedCode = new RegExp('^(?: {4,}|\\t)\\s*(?!\\s|' + listMark + ')');
+  const tableRule = /^(?=.*\|)\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
   function plainParagraphs(editor) {
     const items = [];
+    const lines = editor.value.split('\n');
     let start = 0;
     let fence;
+    let table = false;
     let comment = false;
-    for (const line of editor.value.split('\n')) {
-      const mark = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
-      const skip = fence || mark || comment || line.includes('<!--') || /^(\s*[>|]|\t| {4,}(?![-*+\d]))/.test(line);
-      if (!comment && mark && !fence) fence = mark;
-      else if (fence && mark?.startsWith(fence)) fence = null;
-      if (!fence) {
-        const open = line.lastIndexOf('<!--');
-        const close = line.lastIndexOf('-->');
-        if (open > close) comment = true;
-        else if (close >= 0) comment = false;
+    lines.forEach((line, at) => {
+      let skip = true;
+      if (fence) {
+        const end = line.match(/^\s*(`{3,}|~{3,})\s*$/)?.[1];
+        if (end?.startsWith(fence)) fence = null;
+      } else {
+        const inComment = comment;
+        if (!comment) fence = line.match(fenceStart)?.[1];
+        if (!fence) {
+          const open = line.lastIndexOf('<!--');
+          const close = line.lastIndexOf('-->');
+          if (open > close) comment = true;
+          else if (close >= 0) comment = false;
+          table = !!line.trim() && (table || (line.includes('|') && tableRule.test(lines[at + 1] ?? '')));
+          skip = inComment || table || line.includes('<!--') || /^\s*[>|]/.test(line) || indentedCode.test(line);
+        }
       }
       if (!skip && line.trim()) items.push({ editor, index: items.length, text: line, start });
       start += line.length + 1;
-    }
+    });
     return items;
   }
 
@@ -91,19 +104,28 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     if (isPlain(editor)) return plainParagraphs(editor);
     const items = [];
     let item;
+    let current;
+    const begin = () => {
+      item = { editor, index: items.length, text: '', runs: [], locked: [], block: current };
+      items.push(item);
+    };
     function visit(node, fixed) {
       if (node.nodeType === Node.TEXT_NODE) {
         if (!node.length) return;
-        if (!item) {
-          item = { editor, index: items.length, text: '', runs: [], locked: [] };
-          items.push(item);
-        }
+        if (!item) begin();
         if (fixed) item.locked.push({ start: item.text.length, end: item.text.length + node.length });
         item.runs.push({ node, start: item.text.length });
         item.text += node.data.replaceAll('\u00a0', ' ');
         return;
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return;
+      if (equations && node.matches(equations)) {
+        // Keep the sentence whole without sending the equation.
+        if (!item) begin();
+        item.locked.push({ start: item.text.length, end: item.text.length + '[equation]'.length });
+        item.text += '[equation]';
+        return;
+      }
       if (locked && node.matches(locked)) return node.childNodes.forEach(child => visit(child, true));
       if (node.matches(excluded) || node.tagName === 'BR' || !node.getClientRects().length) {
         item = null;
@@ -117,6 +139,7 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     if (!blocks) editor.childNodes.forEach(child => visit(child));
     else for (const block of editor.querySelectorAll(blocks)) {
       item = null;
+      current = block;
       if (!block.closest(excluded)) block.childNodes.forEach(child => visit(child));
     }
     return items;
@@ -131,6 +154,9 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     return range;
   }
 
+  // Paragraphs with the same text share results, but not mentions.
+  const unlocked = item => edit => !item.locked?.some(range => range.start < edit.end && range.end > edit.start);
+
   function redraw() {
     if (frame || !active || !enabled) return;
     frame = requestAnimationFrame(() => {
@@ -141,7 +167,7 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
       const { results } = draftFor(active);
       if (!results.size) return;
       for (const item of paragraphs(active)) {
-        for (const edit of visible(item.text, results)) {
+        for (const edit of visible(item.text, results, unlocked(item))) {
           const boxes = isPlain(active) ? plainBoxes(item, edit) : rangeFor(item, edit).getClientRects();
           for (const box of boxes) {
             // Skip lines hidden behind another window or a scroll boundary.
@@ -198,7 +224,7 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     close();
     if (!enabled || active !== item.editor || !active.isConnected) return;
     const fresh = paragraphs(active)[item.index];
-    if (fresh?.text !== item.text) return notice('The draft changed. Review the updated text first.');
+    if (fresh?.text !== item.text || !unlocked(fresh)(edit)) return notice('The draft changed. Review the updated text first.');
     const range = isPlain(active) ? { start: fresh.start + edit.start, end: fresh.start + edit.end } : rangeFor(fresh, edit);
     const current = isPlain(active) ? active.value.slice(range.start, range.end) : range.toString().replaceAll('\u00a0', ' ');
     if (current !== edit.original || !replace(active, range, edit.replacement)) {
@@ -219,15 +245,14 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
 
   async function checkParagraphs(editor, draft, items, manual) {
     const token = draft.version;
-    for (const { text, index, locked = [] } of items) {
+    for (const { text, index } of items) {
       if (draft.version !== token || !editor.isConnected || paragraphs(editor)[index]?.text !== text) return;
       if (text.length > 4000) return notice('This paragraph is too long for inline checking. Use the side panel.');
       const reply = await proofread(text, manual, draft.results);
       if (draft.version !== token || drafts.get(editor) !== draft || !editor.isConnected || !enabled) return;
       if (!reply || reply.error) return notice(reply?.error || 'Refresh ' + app + ' to reconnect Spellit.');
       if (!reply.edits) return;
-      remember(draft.results, text, reply.edits.filter(edit =>
-        !locked.some(range => range.start < edit.end && range.end > edit.start)));
+      remember(draft.results, text, reply.edits);
       if (editor === active) redraw();
     }
   }
@@ -256,7 +281,7 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     const range = selection.rangeCount && selection.getRangeAt(0);
     const editor = range && editorFor(range.startContainer);
     if (!editor || !editor.contains(range.endContainer) ||
-        [...editor.querySelectorAll(excluded)].some(node => range.intersectsNode(node))) return {};
+        [...editor.querySelectorAll(equations ? excluded + ',' + equations : excluded)].some(node => range.intersectsNode(node))) return {};
     return { editor, range };
   }
 
@@ -283,11 +308,15 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
 
   // Capture changes during the edit itself. The page can insert unrelated
   // content between keystrokes or while waiting for the typing pause.
+  // With separate blocks, someone else can change another one meanwhile, so
+  // only the blocks holding the cursor count as edited.
   function captureEdit(editor, draft) {
     if (!draft.before) return;
-    draft.pending = new Set(paragraphs(editor).map(item => item.text).filter(text =>
-      text.trim() && (!draft.before.has(text) || draft.pending?.has(text))));
+    const edited = ({ text, block }) => !draft.before.has(text) && (!blocks || draft.edited.has(block));
+    draft.pending = new Set(paragraphs(editor).filter(item => item.text.trim() &&
+      (edited(item) || draft.pending?.has(item.text))).map(item => item.text));
     draft.before = null;
+    draft.edited = null;
   }
 
   function typing(event) {
@@ -303,6 +332,11 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     if (!live) return;
     if (event.type === 'beforeinput') {
       draft.before ??= new Set(paragraphs(editor).map(item => item.text));
+      if (blocks) {
+        const node = selectionIn(editor).anchorNode;
+        draft.edited ??= new Set();
+        draft.edited.add((node?.nodeType === Node.TEXT_NODE ? node.parentElement : node)?.closest(blocks));
+      }
       // Some editors cancel the browser's edit and draw their own, so no input
       // event follows.
       const { isComposing } = event;
@@ -336,6 +370,7 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
   chrome.runtime.sendMessage({ type: 'status' }).then(setEnabled);
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message.type === 'live') return setEnabled(message);
+    if (message.type === 'revoked' && message.app === app) return setEnabled({ enabled: false, live: false });
     if (message.type !== 'selection') return;
     const { editor, range } = draftSelection();
     if (!editor || range.collapsed) {
@@ -345,6 +380,10 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     const text = selectedText({ editor, range });
     if (!message.change) return reply({ pageId, result: text });
     if (pageId !== message.pageId || text !== message.change.original) return reply({ result: 'changed' });
+    // Plain text would replace a mention or link inside the selection.
+    if (locked && !isPlain(editor) && [...editor.querySelectorAll(locked)].some(node => range.intersectsNode(node))) {
+      return reply({ result: 'locked' });
+    }
     const ok = replace(editor, isPlain(editor) ? range : range.cloneRange(), message.change.replacement);
     reply({ result: ok ? 'sent' : 'unsupported' });
   });

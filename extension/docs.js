@@ -35,6 +35,9 @@ export async function replaceSelection(source, replacement) {
   if (result === 'changed') {
     throw new Error('The selection changed. Select the original passage again or copy the revised text.');
   }
+  if (result === 'locked') {
+    throw new Error('The selection includes a mention or link that Spellit can’t rewrite. Make these edits by hand.');
+  }
   if (result !== 'sent') {
     throw new Error(app + ' didn’t accept the edit. Copy the revised text and paste it manually.');
   }
