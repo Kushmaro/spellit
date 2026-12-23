@@ -21,7 +21,8 @@ export async function readSelection() {
   const { tab, site, app } = await currentEditor();
   const { result, pageId } = await selection(tab.id);
   if (!result?.trim()) {
-    throw new Error('Select text in the document or draft first, or paste it here.');
+    throw new Error(site === 'notion' ? 'Select text within one Notion block first, or paste it here.'
+      : 'Select text in the document or draft first, or paste it here.');
   }
   return { tabId: tab.id, pageId, url: tab.url, site, app, original: result };
 }

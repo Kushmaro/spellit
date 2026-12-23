@@ -22,6 +22,7 @@ const fixtures = {
       <div class="notion-code-block"><div data-content-editable-leaf="true" contenteditable="true" id="code">run</div></div>
       <div data-content-editable-leaf="true" contenteditable="true" id="math">Here <span class="notion-text-equation-token" contenteditable="false">x+y</span> <b id="after">we</b></div>
       <div data-content-editable-leaf="true" contenteditable="true" id="other">Someone else</div>
+      <div data-content-editable-leaf="true" contenteditable="true" id="swap">Swapped</div>
     </div></div>`
 };
 
@@ -181,6 +182,18 @@ async function run() {
       ['- top', '    - nested item', 'Use ```code``` here']);
     assert.deepEqual(await eligible(['````', '```', 'still code', '````', 'One | two']), ['One | two']);
 
+    assert.deepEqual(await eligible(['    hosts:', '      - private.example.org', '', '- > nested quote', '1. top', '    - nested']),
+      ['1. top', '    - nested']);
+    assert.deepEqual(await eligible(['```', '    ```', 'still code', '```', 'After code']), ['After code']);
+    assert.deepEqual(await eligible(['- ```', '  code', 'Left the list']), ['Left the list']);
+    assert.deepEqual(await eligible(['-     code in item', '- ', '  text in item']), ['  text in item']);
+    // Closing a fence reveals prose the writer didn't edit.
+    assert.deepEqual(await eligible(['```', 'code', '', 'Untouched prose', 'More prose']), []);
+    await github.evaluate(() => document.getElementById('comment').setSelectionRange(9, 9));
+    await github.keyboard.insertText('```');
+    await github.waitForTimeout(1400);
+    assert.deepEqual(await take(), []);
+
     // Notion: check only the edited block, keep marks between blocks, skip code.
     await notion.bringToFront();
     const put = (id, text) => notion.evaluate(([id, text]) => {
@@ -212,7 +225,29 @@ async function run() {
     await put('after', ' go');
     await marks(notion).nth(3).waitFor();
     assert.deepEqual(await take(), ['Here [equation] we go']);
+    // Notion can also swap in a new element for the block.
     await notion.evaluate(() => { window.native = true; });
+    await notion.evaluate(() => document.getElementById('root').addEventListener('beforeinput', event => {
+      const old = getSelection().anchorNode.parentElement;
+      if (old.id !== 'swap') return;
+      event.preventDefault();
+      const fresh = old.cloneNode(true);
+      fresh.firstChild.data += event.data;
+      old.replaceWith(fresh);
+      getSelection().collapse(fresh.firstChild, fresh.firstChild.length);
+    }));
+    await put('swap', ' now');
+    await notion.waitForTimeout(1500);
+    assert.deepEqual(await take(), ['Swapped now']);
+    // A selection across blocks can't be replaced, so don't import it.
+    assert.equal(await notion.evaluate(() => {
+      getSelection().setBaseAndExtent(document.getElementById('one').firstChild, 0, document.getElementById('two').firstChild, 3);
+      return getSelection().isCollapsed;
+    }), false);
+    assert.equal(await sw.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ url: 'https://www.notion.so/*' });
+      return (await chrome.tabs.sendMessage(tab.id, { type: 'selection' })).result;
+    }), null);
     await marks(notion).first().hover();
     await notion.locator(overlay + ' ins').waitFor();
     await notion.keyboard.press('Meta+s');
