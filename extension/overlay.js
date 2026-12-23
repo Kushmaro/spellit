@@ -133,8 +133,8 @@ function createSpellitOverlay(apply, redraw) {
   // dismissed. Keep in step with uncovered() in checker.js.
   const rank = edit => ({ Tone: 2, Clarity: 1 })[edit.category] ?? 0;
   const overlaps = (a, b) => a.start < b.end && a.end > b.start;
-  function visible(text, results) {
-    const open = reviewed(text, results).edits.filter(edit => !edit.dismissed);
+  function visible(text, results, allowed = () => true) {
+    const open = reviewed(text, results).edits.filter(edit => !edit.dismissed && allowed(edit));
     return open.filter(edit => !open.some(other => rank(other) > rank(edit) && overlaps(other, edit)));
   }
 

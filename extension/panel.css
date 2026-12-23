@@ -139,7 +139,7 @@ dialog select { appearance: none; display: block; width: 100%; border: 1px solid
 dialog select:focus-visible { outline: 2px solid var(--accent) }
 #term { min-width: 0; margin: 0; padding: 9px }
 #addTerm button { padding: 10px 15px }
-#termInfo:empty, #terms:empty { display: none }
+#termInfo:empty, #siteInfo:empty, #terms:empty { display: none }
 #terms { list-style: none; padding: 0; max-height: 24vh; overflow-y: auto; margin: 10px 0 }
 #terms li { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--line) }
 #terms button { flex: none; font-size: 18px }
