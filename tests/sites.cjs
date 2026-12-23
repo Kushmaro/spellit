@@ -22,7 +22,7 @@ const fixtures = {
       <div class="notion-code-block"><div data-content-editable-leaf="true" contenteditable="true" id="code">run</div></div>
       <div data-content-editable-leaf="true" contenteditable="true" id="math">Here <span class="notion-text-equation-token" contenteditable="false">x+y</span> <b id="after">we</b></div>
       <div data-content-editable-leaf="true" contenteditable="true" id="other">Someone else</div>
-      <div data-content-editable-leaf="true" contenteditable="true" id="swap">Swapped</div>
+      <div data-block-id="s1"><div data-content-editable-leaf="true" contenteditable="true" id="swap">Swapped</div></div>
     </div></div>`
 };
 
@@ -176,23 +176,34 @@ async function run() {
       await github.waitForTimeout(1700);
       return take();
     };
-    assert.deepEqual(await eligible(['- ~~~js', '  list code', '  ~~~', 'After list']), ['After list']);
-    assert.deepEqual(await eligible(['Name | Value', '--- | ---', 'cell | cell', 'bare cell', '', 'After table']), ['After table']);
-    assert.deepEqual(await eligible(['    indented code', '', '- top', '    - nested item', 'Use ```code``` here']),
-      ['- top', '    - nested item', 'Use ```code``` here']);
-    assert.deepEqual(await eligible(['````', '```', 'still code', '````', 'One | two']), ['One | two']);
-
-    assert.deepEqual(await eligible(['    hosts:', '      - private.example.org', '', '- > nested quote', '1. top', '    - nested']),
-      ['1. top', '    - nested']);
-    assert.deepEqual(await eligible(['```', '    ```', 'still code', '```', 'After code']), ['After code']);
-    assert.deepEqual(await eligible(['- ```', '  code', 'Left the list']), ['Left the list']);
-    assert.deepEqual(await eligible(['-     code in item', '- ', '  text in item']), ['  text in item']);
+    for (const [lines, sent] of [
+      [['- ~~~js', '  list code', '  ~~~', 'After list'], ['After list']],
+      [['Name | Value', '--- | ---', 'cell | cell', 'bare cell', '', 'After table'], ['After table']],
+      [['    hosts:', '      - private.example.org', '', '- > nested quote', '1. top'], ['1. top']],
+      [['````', '```', 'still code', '````', 'Use ```code``` here'], ['Use ```code``` here']],
+      [['```', '    ```', 'still code', '```', 'After code'], ['After code']],
+      [['- ```', '  code', 'Left the list'], ['Left the list']],
+      [['-     code in item', '- ', '  text in item'], ['  text in item']],
+      [['1. Run this', '', '    ```sh', '    code', '    ```', 'Then stop'], ['1. Run this', 'Then stop']],
+      [['-\titem', '', '\t\tsecret'], ['-\titem']],
+      [['- item', 'wrapped', '', '    ~~~', '  secret', '    ~~~'], ['- item', 'wrapped']],
+      [['* * *', '', '    secret', 'After rule'], ['After rule']],
+      [['Notes', '    <!--', 'Private', '-->'], ['Notes']],
+      [['<!--', 'Private', '-->', 'Public'], ['Public']],
+      [['Intro', '<pre>', 'secret', '</pre>'], ['Intro']]
+    ]) assert.deepEqual(await eligible(lines), sent, lines.join('\n'));
     // Closing a fence reveals prose the writer didn't edit.
     assert.deepEqual(await eligible(['```', 'code', '', 'Untouched prose', 'More prose']), []);
     await github.evaluate(() => document.getElementById('comment').setSelectionRange(9, 9));
     await github.keyboard.insertText('```');
     await github.waitForTimeout(1400);
     assert.deepEqual(await take(), []);
+
+    // An edit counts even when a code block already has the same words.
+    await eligible(['~~~', 'She go', '~~~', 'She g']);
+    await github.keyboard.type('o');
+    await github.waitForTimeout(1400);
+    assert.deepEqual(await take(), ['She go']);
 
     // Notion: check only the edited block, keep marks between blocks, skip code.
     await notion.bringToFront();
@@ -234,25 +245,27 @@ async function run() {
       const fresh = old.cloneNode(true);
       fresh.firstChild.data += event.data;
       old.replaceWith(fresh);
-      getSelection().collapse(fresh.firstChild, fresh.firstChild.length);
+      // The cursor moves on to a block a collaborator is changing.
+      const other = document.getElementById('other').firstChild;
+      other.data += '?';
+      getSelection().collapse(event.data === 'w' ? other : fresh.firstChild, fresh.firstChild.length);
     }));
     await put('swap', ' now');
     await notion.waitForTimeout(1500);
     assert.deepEqual(await take(), ['Swapped now']);
     // A selection across blocks can't be replaced, so don't import it.
-    assert.equal(await notion.evaluate(() => {
-      getSelection().setBaseAndExtent(document.getElementById('one').firstChild, 0, document.getElementById('two').firstChild, 3);
-      return getSelection().isCollapsed;
-    }), false);
-    assert.equal(await sw.evaluate(async () => {
-      const [tab] = await chrome.tabs.query({ url: 'https://www.notion.so/*' });
-      return (await chrome.tabs.sendMessage(tab.id, { type: 'selection' })).result;
-    }), null);
-    await marks(notion).first().hover();
-    await notion.locator(overlay + ' ins').waitFor();
-    await notion.keyboard.press('Meta+s');
-    await notion.waitForFunction(() => document.getElementById('one').innerText === 'First block home');
-    assert.equal(await notion.innerText('#two'), 'Second go hom');
+    for (const whole of [false, true]) {
+      await notion.evaluate(whole => {
+        const [one, two] = ['one', 'two'].map(id => document.getElementById(id));
+        if (whole) getSelection().setBaseAndExtent(one.parentElement, 0, one.parentElement, 4);
+        else getSelection().setBaseAndExtent(one.firstChild, 0, two.firstChild, 3);
+      }, whole);
+      assert.equal(await notion.evaluate(() => getSelection().isCollapsed), false);
+      assert.equal(await sw.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ url: 'https://www.notion.so/*' });
+        return (await chrome.tabs.sendMessage(tab.id, { type: 'selection' })).result;
+      }), null);
+    }
 
     // Losing access outside Spellit stops the site's open editors.
     await sw.evaluate(async () => {

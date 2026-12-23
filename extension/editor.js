@@ -40,63 +40,83 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     return node;
   }
 
-  // Markdown in a text area. Each line is a paragraph. Skip fenced code,
-  // quotes, tables and HTML comments, but never join text around them.
-  // Indentation counts from the enclosing list item, as Markdown does.
-  const tableRule = /^(?=.*\|)\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+  // Markdown in a text area. Each line is a paragraph. Skip fenced and
+  // indented code, quotes, tables and HTML comments. This is not a full
+  // Markdown parser: where one could read the text either way, skip the rest
+  // of the draft instead of risking sending code.
+  const listMark = /^(?:[-*+]|\d{1,9}[.)])(?: +|$)/;
+  const tableRule = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+  function expandTabs(line) {
+    let text = '';
+    for (const char of line) text += char === '\t' ? ' '.repeat(4 - text.length % 4) : char;
+    return text;
+  }
+
   function plainParagraphs(editor) {
     const items = [];
     const lines = editor.value.split('\n');
-    const lists = [];
     let start = 0;
     let fence;
     let table = false;
     let comment = false;
+    let listed = false;
+    let unsure = false;
 
     function isProse(line, next) {
-      let rest = line.replaceAll('\t', '    ');
+      let rest = expandTabs(line);
       let column = rest.search(/\S/);
-      if (column < 0) {
-        table = false;
-        return false;
-      }
-      if (fence && column >= fence.base) {
-        const end = column - fence.base < 4 && rest.match(/^\s*(`{3,}|~{3,})\s*$/)?.[1];
-        if (end && end.startsWith(fence.mark)) fence = null;
-        return false;
-      }
-      fence = null; // Leaving a list item ends the code inside it.
-      if (!comment) {
-        while (lists.length && column < lists.at(-1)) lists.pop();
-        rest = rest.slice(column);
-        let base = lists.at(-1) ?? 0;
-        let mark;
-        while (column - base < 4 && (mark = rest.match(/^(?:[-*+]|\d{1,9}[.)])(?: +|$)/)?.[0])) {
-          const marker = mark.trimEnd().length;
-          // Five or more spaces after the marker start indented code.
-          base = column + (mark.length - marker > 4 ? marker + 1 : Math.max(mark.length, marker + 1));
-          lists.push(base);
-          column += mark.length;
-          rest = rest.slice(mark.length);
-        }
-        if (!rest.trim() || column - base >= 4) return false;
-        const open = rest.match(/^(`{3,}(?=[^`]*$)|~{3,})/)?.[1];
-        if (open) {
-          fence = { mark: open, base };
+      if (column < 0) return table = false;
+      if (fence) {
+        // A line left of a list item's content ends the item and its code.
+        if (column >= fence.column || !fence.inItem) {
+          const mark = rest.match(/^\s*(`{3,}|~{3,})\s*$/)?.[1];
+          if (mark?.startsWith(fence.mark)) {
+            const depth = column - fence.base;
+            if (fence.exact ? column === fence.column : depth < 4) fence = null;
+            else if (fence.exact) unsure = true;
+          } else if (fence.exact && column < fence.column) unsure = true;
           return false;
         }
+        fence = null;
       }
-      const inComment = comment;
-      const opened = line.lastIndexOf('<!--');
-      const closed = line.lastIndexOf('-->');
-      if (opened > closed) comment = true;
-      else if (closed >= 0) comment = false;
+      if (comment) {
+        comment = !line.includes('-->');
+        return false;
+      }
+      const indented = column >= 4;
+      let ordered = false;
+      let inItem = false;
+      let code = false;
+      rest = rest.slice(column);
+      for (let mark; !indented && (mark = rest.match(listMark)?.[0]);) {
+        listed = inItem = true;
+        ordered ||= /^\d/.test(mark) && parseInt(mark) !== 1;
+        // Five or more spaces after the marker start indented code.
+        code ||= mark.length - mark.trimEnd().length > 4;
+        column += mark.length;
+        rest = rest.slice(mark.length);
+      }
+      const open = rest.match(/^(`{3,}(?=[^`]*$)|~{3,})/)?.[1];
+      if (open && !code && (listed || !indented)) {
+        // Only a list can move the edge that the closing fence is measured from.
+        const exact = listed && !inItem && column > 0;
+        fence = { mark: open, column, inItem, exact, base: inItem ? column : 0 };
+        unsure ||= ordered;
+        return false;
+      }
+      if (line.lastIndexOf('<!--') > line.lastIndexOf('-->')) {
+        if (rest.startsWith('<!--') && !inItem && (!column || (!listed && !indented))) comment = true;
+        else unsure = true;
+      }
+      if (/<(pre|script|style|textarea)\b(?!.*<\/\1>)/i.test(line)) unsure = true;
       table ||= line.includes('|') && tableRule.test(next ?? '');
-      return !inComment && !table && opened < 0 && !/^[>|]/.test(rest);
+      return !!rest && !indented && !code && !table && !line.includes('<!--') && !/^[>|]/.test(rest);
     }
 
     lines.forEach((line, at) => {
-      if (isProse(line, lines[at + 1])) items.push({ editor, index: items.length, text: line, start });
+      if (!unsure && isProse(line, lines[at + 1]) && !unsure) {
+        items.push({ editor, index: items.length, text: line, start, line: at });
+      }
       start += line.length + 1;
     });
     return items;
@@ -307,7 +327,7 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     const range = selection.rangeCount && selection.getRangeAt(0);
     const editor = range && editorFor(range.startContainer);
     if (!editor || !editor.contains(range.endContainer) ||
-        (blocks && blockAt(range.startContainer) !== blockAt(range.endContainer)) ||
+        (blocks && !blockAt(range.startContainer)?.contains(range.endContainer)) ||
         [...editor.querySelectorAll(equations ? excluded + ',' + equations : excluded)].some(node => range.intersectsNode(node))) return {};
     return { editor, range };
   }
@@ -335,14 +355,28 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
 
   // Capture changes during the edit itself. The page can insert unrelated
   // content between keystrokes or while waiting for the typing pause.
-  // With separate blocks, someone else can change another one meanwhile, so
-  // only the blocks holding the cursor count as edited.
+  // Notion names each block, and keeps the name when it redraws the block.
   const blockAt = node => (node?.nodeType === Node.TEXT_NODE ? node.parentElement : node)?.closest?.(blocks);
+  const blockKey = block => block?.closest('[data-block-id]')?.dataset.blockId ?? block;
+
+  // Which paragraphs did this edit change? Closing a code fence turns the
+  // lines below it into prose, and someone else can change another block
+  // meanwhile. The writer edited neither.
+  function editedIn(editor, { before, edited }) {
+    if (blocks) return ({ text, block }) => !before.includes(text) && edited.has(blockKey(block));
+    if (!isPlain(editor)) return ({ text }) => !before.includes(text);
+    const after = editor.value.split('\n');
+    const shorter = Math.min(before.length, after.length);
+    let first = 0;
+    while (first < shorter && before[first] === after[first]) first++;
+    let same = 0;
+    while (same < shorter - first && before.at(-1 - same) === after.at(-1 - same)) same++;
+    return ({ line }) => line >= first && line < after.length - same;
+  }
+
   function captureEdit(editor, draft) {
     if (!draft.before) return;
-    // The page can redraw a block as a new element. Follow the cursor to it.
-    if (blocks && [...draft.edited].some(block => !block?.isConnected)) draft.edited.add(blockAt(selectionIn(editor).anchorNode));
-    const edited = ({ text, block }) => !draft.before.has(text) && (!blocks || draft.edited.has(block));
+    const edited = editedIn(editor, draft);
     draft.pending = new Set(paragraphs(editor).filter(item => item.text.trim() &&
       (edited(item) || draft.pending?.has(item.text))).map(item => item.text));
     draft.before = null;
@@ -361,12 +395,10 @@ function createSpellitEditor({ app, editor: editorSelector, excluded, blocks, lo
     if (isPlain(editor)) redraw();
     if (!live) return;
     if (event.type === 'beforeinput') {
-      // Compare whole lines of a text area. Closing a code fence turns the
-      // lines below it into prose, but the writer didn't edit them.
-      draft.before ??= new Set(isPlain(editor) ? editor.value.split('\n') : paragraphs(editor).map(item => item.text));
+      draft.before ??= isPlain(editor) ? editor.value.split('\n') : paragraphs(editor).map(item => item.text);
       if (blocks) {
         draft.edited ??= new Set();
-        draft.edited.add(blockAt(selectionIn(editor).anchorNode));
+        draft.edited.add(blockKey(blockAt(selectionIn(editor).anchorNode)));
       }
       // Some editors cancel the browser's edit and draw their own, so no input
       // event follows.
